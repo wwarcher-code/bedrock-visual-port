@@ -294,7 +294,18 @@ public final class ScriptRunner {
 			}
 			case "wait" -> waitUntil = System.nanoTime() + (long) (Double.parseDouble(argument) * 1e9);
 			case "screenshot" -> screenshot(minecraft, Path.of(argument));
-			case "probe" -> probe(minecraft, Path.of(argument));
+			case "probe" -> {
+				// probe <file> [x y ...]: the crosshair, or each pixel (of the window) given.
+				String[] a = argument.split("\\s+");
+				if (a.length == 1) {
+					probe(minecraft, Path.of(a[0]), -1, -1);
+				} else {
+					for (int i = 1; i + 1 < a.length; i += 2) {
+						probe(minecraft, Path.of(a[0] + "_" + a[i] + "_" + a[i + 1] + ".txt"),
+								Double.parseDouble(a[i]), Double.parseDouble(a[i + 1]));
+					}
+				}
+			}
 			case "quit" -> minecraft.stop();
 			case "frametimes" -> {
 				String[] args = argument.split("\\s+", 2);
@@ -318,14 +329,25 @@ public final class ScriptRunner {
 	 * Writes the block under the crosshair, looking through fluids, and the block columns (block, fluid, sky light)
 	 * in a 7 x 7 square around it, from a few blocks above the highest water down to below the hit.
 	 */
-	private static void probe(Minecraft minecraft, Path file) {
+	private static void probe(Minecraft minecraft, Path file, double pixelX, double pixelY) {
 		var player = minecraft.player;
 		var level = minecraft.level;
 		if (player == null || level == null) {
 			return;
 		}
 		net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
-		net.minecraft.world.phys.Vec3 end = eye.add(player.getViewVector(1f).scale(256));
+		net.minecraft.world.phys.Vec3 forward = player.getViewVector(1f);
+		if (pixelX >= 0) {
+			// The pixel's ray: Minecraft's vertical field of view, the window's aspect.
+			double tan = Math.tan(Math.toRadians(minecraft.options.fov().get()) / 2);
+			double aspect = (double) minecraft.getWindow().getWidth() / minecraft.getWindow().getHeight();
+			double ndcX = pixelX / minecraft.getWindow().getWidth() * 2 - 1;
+			double ndcY = 1 - pixelY / minecraft.getWindow().getHeight() * 2;
+			net.minecraft.world.phys.Vec3 up = player.getUpVector(1f);
+			net.minecraft.world.phys.Vec3 right = forward.cross(up).normalize();
+			forward = forward.add(right.scale(ndcX * tan * aspect)).add(up.scale(ndcY * tan)).normalize();
+		}
+		net.minecraft.world.phys.Vec3 end = eye.add(forward.scale(256));
 		var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, end,
 				net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE,
 				player));
