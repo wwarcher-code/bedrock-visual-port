@@ -294,6 +294,7 @@ public final class ScriptRunner {
 			}
 			case "wait" -> waitUntil = System.nanoTime() + (long) (Double.parseDouble(argument) * 1e9);
 			case "screenshot" -> screenshot(minecraft, Path.of(argument));
+			case "probe" -> probe(minecraft, Path.of(argument));
 			case "quit" -> minecraft.stop();
 			case "frametimes" -> {
 				String[] args = argument.split("\\s+", 2);
@@ -310,6 +311,53 @@ public final class ScriptRunner {
 				}
 			}
 			default -> BedrockVisualsClient.LOGGER.warn("[script] unknown line: {}", line);
+		}
+	}
+
+	/**
+	 * Writes the block under the crosshair, looking through fluids, and the block columns (block, fluid, sky light)
+	 * in a 7 x 7 square around it, from a few blocks above the highest water down to below the hit.
+	 */
+	private static void probe(Minecraft minecraft, Path file) {
+		var player = minecraft.player;
+		var level = minecraft.level;
+		if (player == null || level == null) {
+			return;
+		}
+		net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+		net.minecraft.world.phys.Vec3 end = eye.add(player.getViewVector(1f).scale(256));
+		var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, end,
+				net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE,
+				player));
+		StringBuilder out = new StringBuilder();
+		out.append("eye ").append(eye).append("\nhit ").append(hit.getType()).append(' ').append(hit.getLocation())
+				.append(' ').append(hit.getBlockPos()).append(' ').append(hit.getDirection()).append('\n');
+		net.minecraft.core.BlockPos h = hit.getBlockPos();
+		var pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+		for (int dz = -3; dz <= 3; dz++) {
+			for (int dx = -3; dx <= 3; dx++) {
+				int x = h.getX() + dx;
+				int z = h.getZ() + dz;
+				out.append("column ").append(x).append(' ').append(z).append(" top(MB) ")
+						.append(level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z))
+						.append(" map[").append(dev.bedrockvisuals.render.WaterColumns.describe(level, x, z)).append("]:");
+				for (int y = Math.max(h.getY() + 12, level.getSeaLevel() + 3); y >= h.getY() - 6; y--) {
+					pos.set(x, y, z);
+					var state = level.getBlockState(pos);
+					String name = state.isAir() ? "." : state.getBlock().builtInRegistryHolder().key().identifier().getPath();
+					if (!level.getFluidState(pos).isEmpty() && !name.equals("water")) {
+						name += "+w";
+					}
+					out.append(' ').append(y).append('=').append(name).append('/')
+							.append(level.getBrightness(net.minecraft.world.level.LightLayer.SKY, pos));
+				}
+				out.append('\n');
+			}
+		}
+		try {
+			Files.writeString(file, out.toString(), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			BedrockVisualsClient.LOGGER.error("[script] could not write {}", file, e);
 		}
 	}
 

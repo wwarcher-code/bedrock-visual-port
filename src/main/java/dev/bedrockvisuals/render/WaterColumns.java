@@ -399,6 +399,15 @@ public final class WaterColumns {
 			return 0;
 		}
 		int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+		// Not a build floating over open air: what's under it isn't in a cave (the lake under the waterfall
+		// pillar lost its sun and sky).
+		for (int i = 0; i < 4; i++) {
+			int open = belowFloatingBuild(chunk, pos, x, z, top);
+			if (open == Integer.MIN_VALUE) {
+				break;
+			}
+			top = open;
+		}
 		pos.set(x, top - 1, z);
 		while (top > minY && !chunk.getFluidState(pos).isEmpty()) {
 			top--;
@@ -416,6 +425,60 @@ public final class WaterColumns {
 	 * that chunk is held back after it first appears ({@link #heldUntil}) (low 2 bits), and the column's terrain top
 	 * above the floor (the rest).
 	 */
+	private static boolean falling(FluidState fluid) {
+		return fluid.hasProperty(net.minecraft.world.level.material.FlowingFluid.FALLING)
+				&& fluid.getValue(net.minecraft.world.level.material.FlowingFluid.FALLING);
+	}
+
+	/** For the script's probe: the column as the map encodes it (drawn by Sodium assumed), and the floating-build search. */
+	public static String describe(ClientLevel level, int x, int z) {
+		LevelChunk chunk = level.getChunkSource().getChunk(x >> 4, z >> 4, false);
+		if (chunk == null) {
+			return "not loaded";
+		}
+		minY = level.getMinY();
+		ByteBuffer data = ByteBuffer.allocate(8).order(java.nio.ByteOrder.nativeOrder());
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		encode(data, level, pos, x, z, chunk, true);
+		int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15);
+		int open = belowFloatingBuild(chunk, pos, x, z, top);
+		return "surface " + (data.getShort(0) & 0xFFFF) / 16f + "+minY bottom " + (data.getShort(2) & 0xFFF) + " sky "
+				+ ((data.getShort(2) & 0xFFFF) >> 12) + " roof " + (data.getShort(4) & 0xFFF) + " terrainTop "
+				+ ((data.getShort(6) & 0xFFFF) >> 2) + " (minY " + minY + ") mbTop " + top + " belowBuild " + open;
+	}
+
+	/** The thickest build a column's search looks through for open air under it. */
+	private static final int BUILD_THICKNESS = 64;
+	/** How far down open air under a build is followed. */
+	private static final int OPEN_AIR_DEPTH = 256;
+	/**
+	 * Sky light at or above which the air under a build is open to the sky from the side, not a cave (whose air
+	 * gets next to none). Minecraft's sky light falls by one a block in from a build's edge.
+	 */
+	private static final int OPEN_SKY_LIGHT = 8;
+
+	/**
+	 * Where a column with a build floating over open air (top: the y above its top block) meets something again
+	 * under that air: the y above the first non-air block below it, water included. Integer.MIN_VALUE when the
+	 * top block isn't such a build: no air under it within {@link #BUILD_THICKNESS}, or the air is dark (a cave).
+	 */
+	private static int belowFloatingBuild(LevelChunk chunk, BlockPos.MutableBlockPos pos, int x, int z, int top) {
+		int y = top - 1;
+		int floor = Math.max(minY, top - BUILD_THICKNESS);
+		pos.set(x, y, z);
+		while (y > floor && !chunk.getBlockState(pos).isAir()) {
+			pos.setY(--y);
+		}
+		if (y <= floor || y == top - 1 || chunk.getLevel().getBrightness(LightLayer.SKY, pos) < OPEN_SKY_LIGHT) {
+			return Integer.MIN_VALUE;
+		}
+		int bottom = Math.max(minY, y - OPEN_AIR_DEPTH);
+		while (y > bottom && chunk.getBlockState(pos).isAir()) {
+			pos.setY(--y);
+		}
+		return y > bottom ? y + 1 : Integer.MIN_VALUE;
+	}
+
 	/**
 	 * @param chunk the column's chunk, or null where it isn't loaded
 	 * @param rendered whether Sodium draws it (sodiumDraws at the sea's level): only those are Java's water.
@@ -446,6 +509,44 @@ public final class WaterColumns {
 					top -= below;
 					fluid = under;
 					covered = true;
+				}
+			}
+			if (!fluid.is(FluidTags.WATER)) {
+				// A build floating high over the water (a platform, a pillar on stilts) is the column's top block,
+				// with the water too far below it for the look above: the column had no water, and the lake under
+				// it was shaded as dry ground, its haze black, in hard-edged patches the build's shape. Past the
+				// build and the open air under it (sky light from the side), the water is open water.
+				int open = belowFloatingBuild(chunk, pos, x, z, top);
+				if (open != Integer.MIN_VALUE) {
+					pos.setY(open - 1);
+					FluidState under = chunk.getFluidState(pos);
+					if (under.is(FluidTags.WATER)) {
+						top = open - 1;
+						fluid = under;
+					}
+				}
+			}
+			// A waterfall pouring into a lake is one unbroken run of water with it: the top of the water spilling
+			// over the cliff was taken for the lake's surface, and everything under the waterfall for water that
+			// deep (a dark strip through the lake, the waterfall's width). Where the run has falling water, the
+			// surface is the first still water under it, where the stream lands; the waterfall's own faces are
+			// the water pass's (waterExit). Falling water that never reaches still water keeps its top.
+			if (fluid.is(FluidTags.WATER)) {
+				boolean sawFalling = falling(fluid);
+				for (int y = top - 1; y > top - 2 * MAX_DEPTH && y > minY; y--) {
+					pos.setY(y);
+					FluidState under = chunk.getFluidState(pos);
+					if (!under.is(FluidTags.WATER)) {
+						break;
+					}
+					if (falling(under)) {
+						sawFalling = true;
+					} else if (sawFalling) {
+						top = y;
+						fluid = under;
+						covered = false;
+						break;
+					}
 				}
 			}
 			pos.setY(top);
