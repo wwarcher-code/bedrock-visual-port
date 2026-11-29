@@ -732,6 +732,20 @@ vec3 waterColor(WaterSurface s, float albedo) {
     // F0 = mix(0.04, albedo, metalness) for the grey water texel. DeferredWater's own Fresnel (F0 0.02) only
     // sets how much of the scene beneath shows through.
     float iblFade = pow(clamp((levels.y * 15.0 - 12.0) / 3.0, 0.0, 1.0), 3.0) * 0.5;
+    // Sky light only says how much of the sky the water sees as a whole: under a build floating high over a
+    // lake (sky light 12 to 13) Bedrock's fade put out the reflection in the build's shape, though the mirror
+    // looked out at open sky above the far hills (the dark patch looked the same in Bedrock). Where the mirror
+    // ray walks the blocks around the camera (LightVolume) to open air, the sky is in the mirror: its full
+    // reflection. Where it meets a block, or leaves the volume under the terrain (a cave), the fade stands. The
+    // ray goes by the ripples halved, so the mirror doesn't flicker between hit and miss with every wave.
+    if (UnderwaterParams.x < 0.5 && s.top && iblFade < 0.5) {
+        vec3 calm = reflect(-s.v, normalize(mix(s.n, vec3(0.0, 1.0, 0.0), 0.5)));
+        calm.y = max(calm.y, 0.02);
+        vec3 from = v_Position + vec3(0.0, 0.1, 0.0);
+        if (inLightVolume(from)) {
+            iblFade = max(iblFade, 0.5 * voxelRayVisibility(from, normalize(calm), 96));
+        }
+    }
     float f0 = mix(0.04, albedo, s.metalness);
     float nDotVClamped = clamp(dot(s.n, s.v), 0.0, 1.0);
     float specularScale;
