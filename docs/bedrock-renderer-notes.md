@@ -727,12 +727,17 @@ Per display pixel:
   The output's alpha is 0.
 - Quirk: the centre's motion vector is read with its y negated, a dilated neighbour's without.
 
-Runtime values still unknown (no capture with TAAU on): the two box widths, the clip switch, the dilation
-switch, the epsilon and the jitter sequence. The renderer (TemporalAA) runs the pass at the window's resolution
-after the level and before the hand, rebuilding motion from depth and the camera (it has no motion vectors), with
-estimates: widths 1.25 at rest and 0.75 in motion, dilation on, Halton (2, 3) over 8 phases, and the clamp, not
-the clip. Clipped, the still picture flickered on Minecraft's pixel textures (mean frame-to-frame difference 3.3,
-against 0.1 clamped, the same as without TAA).
+Runtime values, from two captures with upscaling on (Bedrock 1.26, `upscaling_percentage` 75, so 1440×810
+upscaled to 1920×1080; 2026-11-29, one standing still and one turning): `TAAUpscalingParameters` (0.75, 1.25, 1, 0),
+so 1.25 standard deviations at rest, 0.75 in motion, the clip on and the motion dilation off;
+`ResolutionRatiosAndFPEpsilon` (0.75, 1.333, 1e-5, 0); the display size (1920, 1080) after them. The jitters,
+(0, -1/6) and (-0.4375, 0.389), are Halton (2, 3) at indices 1 and 8 minus a half; the sequence's length wasn't
+captured. Bedrock runs the pass only when it renders below the display size: at `upscaling_percentage` 100 (and
+`gfx_upscaling` 0) none of the earlier captures had it. The renderer (TemporalAA) runs the pass at the window's
+resolution after the level and before the hand, rebuilding motion from depth and the camera (it has no motion
+vectors), with these values and 8 jitter phases. (With its earlier estimates, dilation on and an epsilon of 1e-4,
+the clip left the still picture flickering; with these, its mean frame-to-frame difference is 0.23 against 0.19
+clamped.)
 
 ## Still to analyse
 
@@ -745,7 +750,6 @@ These have since been verified:
 - The caustics texture, which is `renderer/caustics.png`.
 
 What's left:
-- **TAAU's runtime values.** No capture has upscaling on (Temporal anti-aliasing).
 - **The air medium's folding for biomes with volumetric settings**, and what the engine blends over a river
   (Volumetric fog).
 - **The cloud levels' `grid_size`.**

@@ -41,29 +41,31 @@ import org.lwjgl.system.MemoryStack;
  *
  * <p>Bedrock reads per-pixel motion vectors from its G-buffer; this renderer has none, so the motion is rebuilt
  * from the depth buffer and the camera's movement (exact for the world, not for moving entities, which the
- * neighbourhood clip keeps from smearing). The tuning values Bedrock sets at run time (the neighbourhood box's
- * width at rest and in motion, clip or clamp, the motion dilation, the jitter pattern) aren't in its shaders and
- * no GPU capture with TAAU on exists yet: they're estimates, marked TUNE. F6 switches it off for comparison.
+ * neighbourhood clip keeps from smearing). The values Bedrock sets at run time are from two GPU captures with its
+ * upscaling on (Bedrock 1.26, 75% render scale, 2026-11-29): TAAUpscalingParameters (0.75, 1.25, 1, 0),
+ * ResolutionRatiosAndFPEpsilon (0.75, 1.333, 1e-5), jitters (0, -1/6) and (-0.4375, 0.389), Halton (2, 3) at
+ * indices 1 and 8, minus a half. F6 switches it off for comparison.
  */
 public final class TemporalAA {
 	private static final KeyMapping TOGGLE = new KeyMapping("key.bedrockvisuals.toggle_taa", InputConstants.KEY_F6,
 			KeyMapping.Category.MISC);
 
-	/** TUNE (TAAUpscalingParameters.y): the neighbourhood box's half-width in standard deviations, at rest. */
+	/** TAAUpscalingParameters.y: the neighbourhood box's half-width in standard deviations, at rest. */
 	private static float GAMMA_STILL = 1.25f;
-	/** TUNE (TAAUpscalingParameters.x): the same for motion of a pixel or more a frame. */
+	/** TAAUpscalingParameters.x: the same for motion of a pixel or more a frame. */
 	private static float GAMMA_MOVING = 0.75f;
 	/**
-	 * TUNE (TAAUpscalingParameters.z): 1 clips the history towards this frame's colour, 0 clamps it. Clamped: on
-	 * Minecraft's pixel textures the clip, which pulls the history towards this frame's jittered sample, left the
-	 * still picture flickering (a mean frame-to-frame difference of 3.3 against 0.1 clamped, the same as no TAA).
+	 * TAAUpscalingParameters.z: 1 clips the history towards this frame's colour, 0 clamps it. Bedrock clips.
+	 * (Clamped while the values were estimates: with the motion dilation on and a larger epsilon, the clip left
+	 * the still picture flickering, a mean frame-to-frame difference of 3.3; with Bedrock's values, 0.23 against
+	 * 0.19 clamped.)
 	 */
-	private static float CLIP = 0;
-	/** TUNE (TAAUpscalingParameters.w): 1 takes the longest motion of the 3x3 neighbourhood. */
-	private static final float DILATE = 1;
-	/** TUNE (ResolutionRatiosAndFPEpsilon.z): below this a colour difference counts as parallel to a box face. */
-	private static final float EPSILON = 1e-4f;
-	/** TUNE: jitter phases (Halton 2, 3). */
+	private static float CLIP = 1;
+	/** TAAUpscalingParameters.w: 1 takes the longest motion of the 3x3 neighbourhood; Bedrock's is off. */
+	private static final float DILATE = 0;
+	/** ResolutionRatiosAndFPEpsilon.z: below this a colour difference counts as parallel to a box face. */
+	private static final float EPSILON = 1e-5f;
+	/** Jitter phases (Halton 2, 3; Bedrock's reach index 8 at least, its full count not captured). */
 	private static final int PHASES = 8;
 	private static final GpuFormat HISTORY_FORMAT = GpuFormat.RGBA16_FLOAT;
 	private static final int DATA_SIZE = 3 * 64 + 5 * 16;
