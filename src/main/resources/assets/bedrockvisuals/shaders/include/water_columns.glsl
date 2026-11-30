@@ -77,7 +77,24 @@ float depthBelowWaterSurface(vec3 p) {
     // Positions come from the view (with view bobbing's sway, up to about 0.1 blocks) and the height from the
     // camera without it, so floors lying exactly on the body's bottom get some slack: without it they flickered
     // in and out of the water while walking.
-    return y >= c.bottom - 0.3 && y < c.surface ? max(c.surface - y, 0.0) : -1.0;
+    if (y >= c.bottom - 0.3 && y < c.surface) {
+        return max(c.surface - y, 0.0);
+    }
+    // Below the column's body, seen from above water through it: a flooded ravine in a lake's bed leads down to
+    // a cave the column walk can't reach (it stops at LEDGE_THICKNESS blocks of rock), and the cave's floor seen
+    // down it was taken for dry ground under the lake. It is under water when the view to it came in through
+    // the water's surface: where the view crosses the surface's height lies mapped water at that height. (A dry
+    // cave under a lake seen from a beach comes in over dry land.) Then it is under the whole depth above it.
+    float surfaceHere = c.surface - WaterColumnOrigin.y;
+    if (y < c.bottom - 0.3 && UnderwaterParams.x < 0.5 && surfaceHere < 0.0 && p.y < surfaceHere) {
+        vec3 crossing = p * (surfaceHere / p.y);
+        WaterColumn entered;
+        if (waterColumnAt(crossing, entered)
+                && abs(entered.surface - (crossing.y + WaterColumnOrigin.y)) < 1.0) {
+            return c.surface - y;
+        }
+    }
+    return -1.0;
 }
 
 // The sky light (0 to 1) reaching the water at p (WaterColumns.java): full over open water, less under a ledge
