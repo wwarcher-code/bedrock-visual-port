@@ -68,6 +68,15 @@ public final class WaterColumns {
 	private static double cameraX;
 	private static double cameraZ;
 	private static int renderDistance;
+	/** The camera's height, for pools on floating builds ({@link #POOL_FLOORS}). */
+	private static double cameraY;
+	/**
+	 * Per chunk holding a pool on a build floating over water: the highest of its pools' floors. The camera's
+	 * height against it picks which water the columns map (the pool from above, the lake from under the build),
+	 * so the chunk is mapped again when the camera crosses it.
+	 */
+	private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap POOL_FLOORS =
+			new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
 	/**
 	 * Per chunk of the map (32 x 32, wrapping like the map): which chunk it was last checked for and whether
 	 * Sodium drew it then. A chunk Sodium starts (or stops) drawing is mapped again at once: left to the row
@@ -114,12 +123,28 @@ public final class WaterColumns {
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
 		WaterColumns.cameraX = camera.x;
 		WaterColumns.cameraZ = camera.z;
+		double previousY = cameraY;
+		cameraY = camera.y;
+		synchronized (POOL_FLOORS) {
+			for (it.unimi.dsi.fastutil.longs.Long2IntMap.Entry entry : POOL_FLOORS.long2IntEntrySet()) {
+				int floor = entry.getIntValue();
+				if (previousY < floor + 1 != cameraY < floor + 1) {
+					DIRTY_MARKS.incrementAndGet();
+					synchronized (DIRTY) {
+						DIRTY.add(entry.getLongKey());
+					}
+				}
+			}
+		}
 		renderDistance = minecraft.options.getEffectiveRenderDistance();
 		int cameraX = (int) Math.floor(camera.x);
 		int cameraZ = (int) Math.floor(camera.z);
 		if (level != lastLevel) {
 			lastLevel = level;
 			java.util.Arrays.fill(segmentKey, Long.MIN_VALUE);
+			synchronized (POOL_FLOORS) {
+				POOL_FLOORS.clear();
+			}
 		}
 		epoch = DistantHeights.epoch() * 2 + (seaFallback ? 1 : 0);
 		int windowX = cameraX - SIZE / 2;
@@ -574,6 +599,34 @@ public final class WaterColumns {
 						fluid = under;
 						covered = false;
 						break;
+					}
+				}
+			}
+			// A pool on a build floating over a lake (the source of waterfalls pouring off it): the pool was the
+			// column's water and the lake under the build went unmapped, its floor lit as dry ground (a bright,
+			// hard-edged patch the pool's shape on the lake's bed). Seen from under the build the lake is the
+			// water: mapped instead while the camera is below the pool's floor.
+			if (fluid.is(FluidTags.WATER) && !covered) {
+				int floor = top - 1;
+				pos.setY(floor);
+				while (floor > top - MAX_DEPTH && floor > minY && chunk.getFluidState(pos).is(FluidTags.WATER)) {
+					pos.setY(--floor);
+				}
+				if (!chunk.getBlockState(pos).isAir()) {
+					int beneath = belowFloatingBuild(chunk, pos, x, z, floor, false);
+					if (beneath != Integer.MIN_VALUE) {
+						pos.setY(beneath);
+						FluidState lake = chunk.getFluidState(pos);
+						if (lake.is(FluidTags.WATER)) {
+							long key = chunkKey(x >> 4, z >> 4);
+							synchronized (POOL_FLOORS) {
+								POOL_FLOORS.put(key, Math.max(floor, POOL_FLOORS.getOrDefault(key, Integer.MIN_VALUE)));
+							}
+							if (cameraY < floor + 1) {
+								top = beneath;
+								fluid = lake;
+							}
+						}
 					}
 				}
 			}
