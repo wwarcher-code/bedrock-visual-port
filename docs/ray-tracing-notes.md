@@ -797,3 +797,11 @@ Found on the way: an export started by ScriptRunner's export line never switched
 switches its flawless-frames activator from its export screen, not the job), so scripted exports drew one sample a
 frame with one trace pass: tests of exports made that way before now were not of the export's light. The export
 line now forces the preset for the export's length.
+
+The sky's bounce under cover (2026-11-30): surfaceSky said whether a texel's surface sees the sky at all, by the
+brightest corner of its face's Sodium sky light, all or nothing per face. In a room lit from its side under a
+floating build (-601 141 1.6, yaw 47.5), the bounce went out at the block where the sky light falls to none: a
+hard-edged dark patch with a block-shaped corner on the floor and the back wall, while a face with one corner
+touching brighter air was lit whole. Now the level is read where the short ray meets the face (between its
+corners, at the texel's point) and fades in over its first half level, so the edge follows the light's fall-off,
+one value per texel. (Faded over two levels, most of that room, at sky light 1 or 2, went much darker.)

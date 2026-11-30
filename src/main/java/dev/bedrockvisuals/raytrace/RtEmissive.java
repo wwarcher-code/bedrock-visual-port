@@ -574,10 +574,15 @@ public final class RtEmissive {
 
 			// One sample of the light bounced to point p (normal n): a cosine-weighted ray, and the light the surface
 			// it meets sends back (in the cache's units: with a cosine-weighted pdf, the radiance itself).
-			// 1 if the terrain surface at p (normal n) has any sky light, else 0: Sodium's vertex light of the face under
-			// it (its sky byte: the level x 16 + 8), the most of its corners, found by a short ray into it. 1 where no
-			// terrain face is found.
-			// The sky light of the first face a ray meets: 1 or 0 as surfaceSky, 1 for an entity, -1 if it meets none.
+			// How much the terrain surface at p (normal n) sees the sky, 0 to 1: Sodium's vertex light of the face under
+			// it (its sky byte: the level x 16 + 8) where a short ray into it meets it, between its corners, faded in
+			// over the first half level (SKY_FADE_LEVELS). (All or nothing per face, by its brightest corner, the sky's
+			// bounce went out at the block where the sky light falls to none: a hard-edged dark corner in a room lit
+			// from its side, and a block's face lit whole wherever one corner touched brighter air, bright strips
+			// along block edges.) 1 where no terrain face is found.
+			const float SKY_FADE_LEVELS = 0.5;
+
+			// The sky light level (0 to 15) where a ray first meets a face, 15 for an entity, -1 if it meets none.
 			float faceSky(vec3 origin, vec3 direction, float far) {
 			    rayQueryEXT query;
 			    rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0x01, origin, 0.0, direction, far);
@@ -592,17 +597,18 @@ public final class RtEmissive {
 			    }
 			    InstanceInfo info = instances[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)];
 			    if (info.kind != 0u) {
-			        return 1.0;
+			        return 15.0;
 			    }
 			    uint geometry = uint(rayQueryGetIntersectionGeometryIndexEXT(query, true));
 			    uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
 			    uint first = info.firstVertex[geometry] + (primitive >> 1u) * 4u;
+			    uvec3 corners = (primitive & 1u) == 0u ? uvec3(0u, 1u, 2u) : uvec3(2u, 3u, 0u);
 			    Words words = Words(info.vertices);
-			    uint most = 0u;
-			    for (uint i = 0u; i < 4u; i++) {
-			        most = max(most, (words.w[(first + i) * 5u + 4u] >> 8u) & 0xFFu);
-			    }
-			    return most > 8u ? 1.0 : 0.0;
+			    vec2 b = rayQueryGetIntersectionBarycentricsEXT(query, true);
+			    vec3 skyBytes = vec3(float((words.w[(first + corners.x) * 5u + 4u] >> 8u) & 0xFFu),
+			            float((words.w[(first + corners.y) * 5u + 4u] >> 8u) & 0xFFu),
+			            float((words.w[(first + corners.z) * 5u + 4u] >> 8u) & 0xFFu));
+			    return clamp((dot(skyBytes, vec3(1.0 - b.x - b.y, b.x, b.y)) - 8.0) / 16.0, 0.0, 15.0);
 			}
 
 			// Where the short ray finds no face, the texel's point is off its face: at the edges of blocks it can sit
@@ -614,7 +620,7 @@ public final class RtEmissive {
 			    if (sky < 0.0) {
 			        sky = faceSky(p, n, 256.0);
 			    }
-			    return sky < 0.0 ? 1.0 : sky;
+			    return sky < 0.0 ? 1.0 : clamp(sky / SKY_FADE_LEVELS, 0.0, 1.0);
 			}
 
 			vec3 bounceSample(vec3 p, vec3 n, bool thinSheet, vec3 u) {
