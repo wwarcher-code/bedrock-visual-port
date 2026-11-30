@@ -1028,7 +1028,7 @@ void main() {
             // 0.1: next to no light either way, and the two tests differ most there).
             float guard = 1.0;
             if (skyLight < 0.999) {
-                vec3 from = position + nCaster * 0.05;
+                vec3 from = snapToTexel(position, n) + nCaster * 0.05;
                 guard = inLightVolume(from) ? voxelRayVisibility(from, moonCasts ? moonDir : sunDir, 64)
                         : underTerrain(from) ? 0.0 : 1.0;
             }
@@ -1058,7 +1058,9 @@ void main() {
     // With them, still the solid blocks in the volume (voxelRaySolidOnly): Sodium never builds rock it has had
     // no reason to draw, and a cave reached under water, its roof never seen, let the sun in.
     if (skyLight < 0.999 && casterVisibility > 0.0) {
-        vec3 from = position + nCaster * 0.05;
+        // From the texel's centre, as the shadow test: from the pixel's own point, the walk drew a solid block's
+        // shadow (a roof's edge) as an exact line across the texels below it.
+        vec3 from = snapToTexel(position, n) + nCaster * 0.05;
         if (RtShadowParams.x > 0.5 && distant < 0.0) {
             casterVisibility *= voxelRaySolidOnly(from, moonCasts ? moonDir : sunDir, 64);
         } else {
