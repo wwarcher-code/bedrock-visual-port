@@ -38,9 +38,10 @@ public record SkyAtmosphere(Vector3f zenith, Vector3f horizon, Vector4f blendSto
 
 	/**
 	 * Bedrock's air medium for PopulateVolume (AirAlbedoExtinction, HeightFogScaleBias, HenyeyGreensteinG), for
-	 * biomes with volumetric settings: albedo {@code s / (s + a)}, extinction {@code max_density × (s + a)} per
-	 * block (TUNE: how the engine folds density into the coefficients wasn't captured; plains has none), full density below max_density_height fading to none at
-	 * zero_density_height.
+	 * biomes with volumetric settings: albedo {@code s / (s + a)} per channel, extinction {@code max_density} times
+	 * the Rec. 709 luminance of {@code s + a} per block (both exact in a pale garden capture, 2026-11-29; plains has
+	 * none), full density below max_density_height fading to none at zero_density_height. (The height terms and
+	 * the phase g as Bedrock applies them don't follow from the files yet: docs/bedrock-renderer-notes.md.)
 	 *
 	 * @return {albedo rgb, extinction} and {height scale, height bias, phase g, on}
 	 */
@@ -51,7 +52,7 @@ public record SkyAtmosphere(Vector3f zenith, Vector3f horizon, Vector4f blendSto
 		float sr = air.scattering().x(), sg = air.scattering().y(), sb = air.scattering().z();
 		float ar = air.absorption().x(), ag = air.absorption().y(), ab = air.absorption().z();
 		float tr = sr + ar, tg = sg + ag, tb = sb + ab;
-		float total = (tr + tg + tb) / 3f;
+		float total = 0.2126f * tr + 0.7152f * tg + 0.0722f * tb;
 		Vector4f albedoExtinction = new Vector4f(tr > 0 ? sr / tr : 0, tg > 0 ? sg / tg : 0, tb > 0 ? sb / tb : 0,
 				air.maxDensity() * total);
 		float zero = air.zeroDensityHeight();

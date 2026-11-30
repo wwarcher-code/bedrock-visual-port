@@ -339,10 +339,20 @@ Plains and the default have none. The engine's default is in the plains test-sce
 `AirAlbedoExtinction` (1, 1, 1, 0.001), `HeightFogScaleBias` (-1, 558.38) and g 0.75, which the renderer uses
 (SkyAtmosphere).
 
-How the engine folds `max_density` and the coefficients together for biomes that do set them wasn't captured.
-Capture 1 doesn't settle it: it was taken over a river, and the river's fog has no volumetric block, but its
-air reads (…, 0.00155539), (-1, 335.41) and g 0.666692. So the engine blends something there, probably the
-fogs of the biomes around the camera. The renderer uses `max_density × mean(s + a)` (TUNE).
+How the engine folds `max_density` and the coefficients together, from captures on 2026-11-29 (Bedrock 1.26):
+in a pale garden (`max_density` 0.07, scattering 0.5 grey, absorption (0.25, 0.125, 0.125)) the air reads albedo
+(0.666667, 0.8, 0.8, extinction 0.04561): per channel `s / (s + a)`, and `max_density` × the Rec. 709 luminance of
+`s + a` (0.07 × 0.6516). The renderer uses that. The rest isn't settled:
+- In a swamp (0.07, scattering 0.059, absorption (0.255, 0.130, 0.189)) the albedo is within 1.5% of the formula,
+  (0.1906, 0.3160, 0.2412), but the extinction is 0.01103, 72% of it: something is blended in there. On the swamp's
+  border with plains it reads (0.2301, 0.3696, 0.2876, 0.00655).
+- The value after the albedo is 0.75 in every capture, where the files give the pale garden 0.3 and the swamp
+  0.4: if it is the phase g, the biomes' g isn't applied.
+- The height term is (-1, H) with H 230.4 (pale garden), 231.2 and 255.3 (swamp), 334.9 (border), 335.4 (river,
+  capture 1) and 558.4 (plains), where these files give 320 for both heights.
+- Each capture also has a second air set earlier in the frame, near the default's (swamp: (0.973, 0.986, 0.980,
+  0.00102), H 435.0); which pass reads it isn't known.
+The river capture's blend (capture 1) is still unexplained.
 
 The renderer ray-marches the same model per pixel: 48 steps with interleaved-gradient jitter, through its
 shadow map and cloud shadows.
