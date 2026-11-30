@@ -759,6 +759,18 @@ vec3 waterColor(WaterSurface s, float albedo) {
         vec3 from = v_Position + vec3(0.0, 0.1, 0.0);
         if (inLightVolume(from)) {
             iblFade = max(iblFade, 0.5 * voxelRayVisibility(from, normalize(calm), 96));
+        } else if (surfaceSkyLevel > 0.0) {
+            // Past the volume, no blocks to walk: the sky light says how far the open sky lies, about a level a
+            // block in from a cover's edge, and the mirror ray, rising at its angle, reaches that far before it
+            // has climbed to the cover if the cover is at least COVER_HEIGHT blocks up. (The fade stood alone
+            // there: the water under a floating platform, its reflection put out in the platform's shape, black
+            // from afar until the camera came within the volume's reach.) Where no sky light reaches (a cave) it
+            // stands. (The terrain's top doesn't tell a cave: under a platform's middle it can lie at the
+            // platform.)
+            const float COVER_HEIGHT = 4.0;
+            float toOpenSky = max(15.0 - surfaceSkyLevel * 15.0, 0.0);
+            float climb = toOpenSky * calm.y / max(length(calm.xz), 1e-3);
+            iblFade = max(iblFade, 0.5 * (1.0 - smoothstep(COVER_HEIGHT, 2.0 * COVER_HEIGHT, climb)));
         }
     }
     float f0 = mix(0.04, albedo, s.metalness);
