@@ -811,5 +811,6 @@ across them, and under it a line one pixel wide. Pixels on a block's corner can 
 point just past that face's edge, in the air; they fed bounce cells in the face's plane past its edge with the
 light their rays found round the corner, and read them back (the line), and the B-spline over the 4 x 4 nearest
 cells blended those cells into the face beside them (the strip). Now a pixel whose short ray into its face meets
-nothing feeds no bounce cell, and the B-spline takes only the cells of the pixel's own block (it still smooths
-across each face; at block edges it stops, on the texel grid).
+nothing feeds no bounce cell, and with no stray cells the B-spline has nothing to blend in. (Limiting the B-spline
+to the pixel's own block as well cut the bounce off sharply at every block edge: a hard-edged light cutoff in the
+room's corner. Without the limit the corner stayed clean.)

@@ -1010,13 +1010,6 @@ public final class RtEmissive {
 			        for (int i = 0; i < 16; i++) {
 			            ivec2 corner = ivec2(i & 3, i >> 2);
 			            vec2 centre = (low + vec2(corner) - 0.5) * cellSize;
-			            // Only the cells of the pixel's own block: past the block's edge the cells in this face's plane
-			            // aren't its face's (the pixels on a block's corner, half on the next face, fed a few there with
-			            // the light their rays found round the corner), and blended in they lit a bright strip along
-			            // the block's edge, smooth across its texels.
-			            if (any(notEqual(floor(centre), floor(at)))) {
-			                continue;
-			            }
 			            vec3 point = p + u * (centre.x - at.x) + v * (centre.y - at.y);
 			            int cell = findTexel(bounceKey(point, n, false, originBlock.xyz, level), false);
 			            // Only cells of faces still there, seen in the last few passes: a block mined out of a wall left
