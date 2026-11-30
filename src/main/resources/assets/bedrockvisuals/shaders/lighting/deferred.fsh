@@ -477,7 +477,14 @@ vec3 waterHaze(vec3 dir, float tIn, float tOut, out vec3 transmittance) {
         vec2 here = lightVolumeAt(p);
         float sky;
         if (surfaceSky >= 0.0) {
-            sky = here.x >= 0.0 ? min(here.x + depth / 15.0, max(surfaceSky, here.x)) : surfaceSky;
+            // Minecraft's sky light drops a level in each block of water, the top one included: the water
+            // blocks from this one up to the surface's are given back, whole. (Given back by the depth under
+            // the surface, up to a level short, the haze inside the light volume came out darker than the
+            // water map's beyond it: a square round the player that came and went as the volume's reach
+            // followed the camera up and down.)
+            float levelsLost = depth > 0.0 ? floor(column.surface - WaterColumnOrigin.y + LightVolumeOrigin.y - 0.01)
+                    - floor(p.y + LightVolumeOrigin.y) + 1.0 : 0.0;
+            sky = here.x >= 0.0 ? min(here.x + max(levelsLost, 0.0) / 15.0, max(surfaceSky, here.x)) : surfaceSky;
         } else {
             // A step in a column with no water mapped (a pillar's or a wall's, as the path runs past it): its own
             // sky light, not open water's (taken as full sky, the water beside a cave's pillars glowed blue).

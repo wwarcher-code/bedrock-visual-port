@@ -733,7 +733,19 @@ vec3 waterColor(WaterSurface s, float albedo) {
     // IBLParameters.z 0.5, replaced by SSR where that hits, all times F0 × A + B from the BRDF table, with
     // F0 = mix(0.04, albedo, metalness) for the grey water texel. DeferredWater's own Fresnel (F0 0.02) only
     // sets how much of the scene beneath shows through.
-    float iblFade = pow(clamp((levels.y * 15.0 - 12.0) / 3.0, 0.0, 1.0), 3.0) * 0.5;
+    // The surface's sky light is the air's over it, as Bedrock's surface G-buffer holds it: the water column map's
+    // (the sky light above the column's water). Java's lightmap at the water's top face comes in under 15 on
+    // open water (the water blocks' own 14 smoothed in), so the fade dimmed the open lake's sky reflection;
+    // within the light volume's reach the mirror ray below restored it: a brighter square round the player,
+    // gone once the camera rose more than the volume's 23 blocks above the water.
+    float surfaceSkyLevel = levels.y;
+    if (UnderwaterParams.x < 0.5 && s.top) {
+        float columnSky = waterColumnSkyLight(waterTestPoint(v_Position));
+        if (columnSky >= 0.0) {
+            surfaceSkyLevel = max(surfaceSkyLevel, columnSky);
+        }
+    }
+    float iblFade = pow(clamp((surfaceSkyLevel * 15.0 - 12.0) / 3.0, 0.0, 1.0), 3.0) * 0.5;
     // Sky light only says how much of the sky the water sees as a whole: under a build floating high over a
     // lake (sky light 12 to 13) Bedrock's fade put out the reflection in the build's shape, though the mirror
     // looked out at open sky above the far hills (the dark patch looked the same in Bedrock). Where the mirror

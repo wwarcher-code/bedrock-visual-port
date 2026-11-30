@@ -141,8 +141,12 @@ public final class ScriptRunner {
 			return;
 		}
 		// A scripted run keeps playing when the window loses focus: the pause menu Minecraft opens then covered
-		// its screenshots. (The option itself is left alone, as options.txt would keep it.)
-		if (minecraft.gui.screen() instanceof net.minecraft.client.gui.screens.PauseScreen) {
+		// its screenshots. (The option itself is left alone, as options.txt would keep it.) Only while the script
+		// has lines left or is waiting: a run left open for the developer to look round in closed the menu on
+		// every Escape.
+		readAppended();
+		boolean busy = !queued.isEmpty() || System.nanoTime() < waitUntil;
+		if (busy && minecraft.gui.screen() instanceof net.minecraft.client.gui.screens.PauseScreen) {
 			minecraft.gui.setScreen(null);
 		}
 		if (moveSpeed != 0) {
