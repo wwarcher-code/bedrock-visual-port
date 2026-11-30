@@ -379,7 +379,7 @@ WaterSurface waterSurface(vec3 faceNormal, vec3 tangent, vec3 bitangent) {
     // shade (its scattered light lit teal in a cave's pool at noon).
     vec3 scatterPoint = v_Position + normalize(v_Position) * (0.5 * waterPath);
     s.beneathLit = underTerrain(scatterPoint) ? 0.0 : surfaceFogShadow(scatterPoint);
-    s.beneathSky = depthBelowWaterSurface(scatterPoint) >= 0.0 ? waterColumnSkyLight(scatterPoint) : -1.0;
+    s.beneathSky = depthBelowWaterSurface(scatterPoint) >= 0.0 ? waterColumnSkyLightSoft(scatterPoint) : -1.0;
     // Its own flag rather than the same test here: this pass reconstructs the point from the water's geometry
     // and the lighting pass from its matrices, and with view bobbing they differ enough to disagree at a
     // block's edge. Read over Distant Horizons' ground too, which the lighting pass dims and flags the same

@@ -558,6 +558,28 @@ public final class WaterColumns {
 						fluid = under;
 						break;
 					}
+					// A slab or platform lying on the water under the build: the water just below it is the lake
+					// under cover (as under an overhang, above). Without this the search stopped on the platform,
+					// went on down through the water as if through a build, and found none: the lake's bed under the
+					// platform was lit as dry ground, a dark square the platform's shape.
+					int covering = Integer.MIN_VALUE;
+					for (int below = 1; below <= UNDER_COVER && beneath - below > minY; below++) {
+						pos.setY(beneath - below);
+						FluidState cover = chunk.getFluidState(pos);
+						if (cover.is(FluidTags.WATER)) {
+							covering = beneath - below;
+							fluid = cover;
+							break;
+						}
+						if (chunk.getBlockState(pos).isAir()) {
+							break;
+						}
+					}
+					if (covering != Integer.MIN_VALUE) {
+						top = covering;
+						covered = true;
+						break;
+					}
 					block = beneath;
 				}
 			}

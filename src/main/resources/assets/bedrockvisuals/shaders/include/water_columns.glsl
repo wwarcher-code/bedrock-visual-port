@@ -108,6 +108,29 @@ float waterColumnSkyLight(vec3 p) {
     return c.roof > 0.0 && p.y + WaterColumnOrigin.y < c.roof ? c.skyUnder : c.sky;
 }
 
+// waterColumnSkyLight averaged over the columns around p, over a reach that grows with p's depth below the
+// surface (half of it, half a block to 6 blocks): light reaches the water under a cover from the sides, so the
+// shade under a platform lying on a lake softens with depth. Per column, the haze changed at the platform's
+// outline all the way down, a sharp-edged dark square on the lake's bed. -1 where none of them has water.
+float waterColumnSkyLightSoft(vec3 p) {
+    WaterColumn c;
+    float reach = 0.5;
+    if (waterColumnAt(p, c)) {
+        reach = clamp((c.surface - WaterColumnOrigin.y - p.y) * 0.5, 0.5, 6.0);
+    }
+    float sum = 0.0;
+    float count = 0.0;
+    for (int i = 0; i < 9; i++) {
+        vec2 offset = vec2(float(i % 3) - 1.0, float(i / 3) - 1.0) * reach;
+        float s = waterColumnSkyLight(p + vec3(offset.x, 0.0, offset.y));
+        if (s >= 0.0) {
+            sum += s;
+            count += 1.0;
+        }
+    }
+    return count > 0.0 ? sum / count : -1.0;
+}
+
 // How much of the sky ambient light reaches water with sky light s (0 to 1). Bedrock lights its volume's
 // ambient by per-froxel sky samples (PopulateVolume: SkyAmbientLightColorIntensity × the s_SkyAmbientSamples
 // texture, or CameraAmbientContribution where those are off); this stands in with Minecraft's sky light,

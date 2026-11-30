@@ -377,7 +377,7 @@ vec3 volumetricFog(vec3 dir, float distance, out vec3 transmittance) {
             // Its ambient light by the sky light that reaches this water (Bedrock's per-froxel sky samples):
             // water under a ledge is dark, not lit by all the sky the camera sees. No sun where no sky light
             // reaches (PopulateVolume's DirectionalLightSkyLightHeuristicToggles.y test).
-            float columnSky = max(waterColumnSkyLight(p), 0.0);
+            float columnSky = max(waterColumnSkyLightSoft(p), 0.0);
             stepAmbient = SkyColor.rgb * waterSkyAccess(columnSky) * 0.07957747;
             // And none in water under the terrain's surface (a cave's pool), which the shadow map can't see.
             stepSun = columnSky > 0.0001 && !underTerrain(p) ? 1.0 : 0.0;
@@ -471,7 +471,7 @@ vec3 waterHaze(vec3 dir, float tIn, float tOut, out vec3 transmittance) {
         float surfaceSky = -1.0;
         float depth = max(tIn * dir.y - p.y, 0.0);
         if (waterColumnAt(waterTestPoint(p), column)) {
-            surfaceSky = column.roof > 0.0 && p.y + WaterColumnOrigin.y < column.roof ? column.skyUnder : column.sky;
+            surfaceSky = max(waterColumnSkyLightSoft(waterTestPoint(p)), 0.0);
             depth = max(column.surface - WaterColumnOrigin.y - p.y, 0.0);
         }
         vec2 here = lightVolumeAt(p);
