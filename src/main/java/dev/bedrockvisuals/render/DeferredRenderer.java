@@ -153,7 +153,12 @@ public final class DeferredRenderer {
 			// Ray-traced sun and moon shadows, when on: traced from the G-buffer for the lighting pass to read.
 			dev.bedrockvisuals.raytrace.RtShadows.trace(gbuffer.depthView(), gbuffer.view(GBuffer.Target.NORMAL),
 					blockAtlas.getTextureView(), GBufferPass.projection(), GBufferPass.modelView(),
-					ShadowPass.fromMoon() ? light.moonDirection() : light.sunDirection());
+					// The shadow maps' direction, held in Bedrock's 0.2° steps: every ray leaves a texel's centre,
+					// so all of them meet a caster at the same point of its texels, and with the light's own
+					// direction, moving a little every frame, the rays at the edge of a leaf's texel came and went
+					// (single texels of the hard shadows flickered).
+					ShadowPass.casterDirection() != null ? ShadowPass.casterDirection()
+							: ShadowPass.fromMoon() ? light.moonDirection() : light.sunDirection());
 			// Ray-traced diffuse light (from emissive texels, and bounced), when on, likewise.
 			boolean moon = ShadowPass.fromMoon();
 			dev.bedrockvisuals.raytrace.RtEmissive.trace(gbuffer.depthView(), gbuffer.view(GBuffer.Target.NORMAL),

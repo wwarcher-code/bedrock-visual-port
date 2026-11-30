@@ -117,7 +117,7 @@ public final class RtShadows {
 			    mat4 inverseViewProjection; // clip space to camera-relative world space (the lighting pass's)
 			    vec4 camera;                // xyz: the camera relative to the scene's origin; w: tan of the light's radius
 			    vec4 light;                 // xyz: towards the sun or moon
-			    uvec4 size;                 // xy: the G-buffer's size; z: the frame number (the light disc's samples)
+			    uvec4 size;                 // xy: the G-buffer's size; z: the frame number (the light disc's samples); w: 1 in exports
 			};
 
 			const float ALPHA_CUTOFF[4] = float[4](0.0, 0.1, 0.5, 1.0);
@@ -216,8 +216,12 @@ public final class RtShadows {
 			    // A random point of the light's disc, the same for every pixel of a texel: drawn per pixel, a soft
 			    // edge (the far end of a tall caster's shadow) broke each texel into lit and shadowed pixels,
 			    // grain that the texels' grid should hide; now each texel turns lit or shadowed whole.
+			    // In play, the disc's centre alone: hard shadows, the same every frame, as Bedrock's single-tap shadow
+			    // maps. (A random point of the disc each frame turned the texels along every shadow's edge lit or
+			    // shadowed at random, frame to frame: the edges of leaves', clouds' and the player's shadows flashed.)
+			    // Exports draw the disc's points, which their sub-frames average.
 			    vec3 direction = towards;
-			    if (camera.w > 0.0) {
+			    if (camera.w > 0.0 && size.w != 0u) {
 			        uint seed = hash(sampleKey * 9781u + size.z * 6271u);
 			        float r = sqrt(float(seed & 0xFFFFu) / 65536.0) * camera.w;
 			        float phi = float(seed >> 16u) / 65536.0 * 6.2831853;
@@ -346,7 +350,8 @@ public final class RtShadows {
 			constants.putFloat(76, (float) Math.tan(Math.toRadians(sunRadius)));
 			constants.putFloat(80, towardsLight.x()).putFloat(84, towardsLight.y()).putFloat(88, towardsLight.z())
 					.putFloat(92, 0);
-			constants.putInt(96, w).putInt(100, h).putInt(104, (int) frameNumber++).putInt(108, 0);
+			constants.putInt(96, w).putInt(100, h).putInt(104, (int) frameNumber++)
+					.putInt(108, dev.bedrockvisuals.render.OfflineRender.active() ? 1 : 0);
 			PASS.dispatch(RtDevice.get(), w, h, List.of(new FrameCompute.Structure(frame.tlas()),
 					new FrameCompute.Buffer(frame.instances().buffer()), new FrameCompute.Image(depth),
 					new FrameCompute.Image(normal), new FrameCompute.Image(atlas)), constants);

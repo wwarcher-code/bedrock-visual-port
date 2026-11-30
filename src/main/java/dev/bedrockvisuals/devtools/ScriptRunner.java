@@ -352,6 +352,9 @@ public final class ScriptRunner {
 				net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE,
 				player));
 		StringBuilder out = new StringBuilder();
+		// The feet and the facing too, so a test can put the player back as it found them (/tp x y z yaw pitch).
+		out.append("feet ").append(player.getX()).append(' ').append(player.getY()).append(' ').append(player.getZ())
+				.append(" yaw ").append(player.getYRot()).append(" pitch ").append(player.getXRot()).append('\n');
 		out.append("eye ").append(eye).append("\nhit ").append(hit.getType()).append(' ').append(hit.getLocation())
 				.append(' ').append(hit.getBlockPos()).append(' ').append(hit.getDirection()).append('\n');
 		net.minecraft.core.BlockPos h = hit.getBlockPos();
