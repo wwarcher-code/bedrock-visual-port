@@ -117,13 +117,11 @@ public final class RtShadows {
 			    mat4 inverseViewProjection; // clip space to camera-relative world space (the lighting pass's)
 			    vec4 camera;                // xyz: the camera relative to the scene's origin; w: tan of the light's radius
 			    vec4 light;                 // xyz: towards the sun or moon
-			    uvec4 size;                 // xy: the G-buffer's size; z: the frame number; w: 1 to turn the disc's samples each frame
+			    uvec4 size;                 // xy: the G-buffer's size; z: the frame number (the light disc's samples)
 			};
 
 			const float ALPHA_CUTOFF[4] = float[4](0.0, 0.1, 0.5, 1.0);
 			const float TEXEL_GRID = 1.0 / 16.0;
-			// Rays per texel over the light's disc.
-			const int LIGHT_SAMPLES = 8;
 
 			// Sodium's texture coordinates: 15 bits of 1/32768 (the top bit only nudges them into the quad).
 			vec2 sodiumUv(Words words, uint vertex) {
@@ -215,46 +213,37 @@ public final class RtShadows {
 			                ^ uint(dot(axis + 1.0, vec3(1.0, 3.0, 9.0))) * 2654435761u);
 			    }
 
-			    // Points spread over the light's disc (a golden-angle spiral), turned per texel, and the light that
-			    // reaches the texel averaged over them: a soft edge comes out as a steady shade per texel. (One random
-			    // point a frame, each texel along a soft edge turned lit or shadowed at random every frame: the edges
-			    // of every shadow flashed, leaves' and clouds' and the player's, in play, where no sub-frames average
-			    // it away.) The pattern is the same every frame in play; in exports (size.w) it turns each frame, so
-			    // the sub-frames average more points.
+			    // A random point of the light's disc, the same for every pixel of a texel: drawn per pixel, a soft
+			    // edge (the far end of a tall caster's shadow) broke each texel into lit and shadowed pixels,
+			    // grain that the texels' grid should hide; now each texel turns lit or shadowed whole.
+			    vec3 direction = towards;
+			    if (camera.w > 0.0) {
+			        uint seed = hash(sampleKey * 9781u + size.z * 6271u);
+			        float r = sqrt(float(seed & 0xFFFFu) / 65536.0) * camera.w;
+			        float phi = float(seed >> 16u) / 65536.0 * 6.2831853;
+			        vec3 side = normalize(cross(abs(towards.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), towards));
+			        vec3 up = cross(towards, side);
+			        direction = normalize(towards + (side * cos(phi) + up * sin(phi)) * r);
+			    }
+
 			    ignoreOwnBlock = thinSheet;
 			    ownBlock = floor(p);
-			    vec3 side = normalize(cross(abs(towards.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), towards));
-			    vec3 up = cross(towards, side);
-			    uint seed = hash(sampleKey * 9781u + (size.w != 0u ? size.z * 6271u : 0u));
-			    float turn = float(seed & 0xFFFFu) / 65536.0 * 6.2831853;
-			    int samples = camera.w > 0.0 ? LIGHT_SAMPLES : 1;
-			    vec3 light = vec3(0.0);
-			    for (int i = 0; i < samples; i++) {
-			        vec3 direction = towards;
-			        if (camera.w > 0.0) {
-			            float r = sqrt((float(i) + 0.5) / float(samples)) * camera.w;
-			            float phi = turn + float(i) * 2.3999632;
-			            direction = normalize(towards + (side * cos(phi) + up * sin(phi)) * r);
-			        }
-			        rayQueryEXT query;
-			        rayQueryInitializeEXT(query, scene, gl_RayFlagsTerminateOnFirstHitEXT, 0xFF, p + nCaster * 0.01, 0.001,
-			                direction, 2048.0);
-			        // Translucent terrain on the way tints the light (TRANSLUCENT_TINT); rgb: the light let through.
-			        vec3 through = vec3(1.0);
-			        while (rayQueryProceedEXT(query)) {
-			            if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
-			                if (blocks(query)) {
-			                    rayQueryConfirmIntersectionEXT(query);
-			                } else {
-			                    through *= translucentTint(query);
-			                }
+			    rayQueryEXT query;
+			    rayQueryInitializeEXT(query, scene, gl_RayFlagsTerminateOnFirstHitEXT, 0xFF, p + nCaster * 0.01, 0.001,
+			            direction, 2048.0);
+			    // Translucent terrain on the way tints the light (TRANSLUCENT_TINT); rgb: the light let through.
+			    vec3 through = vec3(1.0);
+			    while (rayQueryProceedEXT(query)) {
+			        if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+			            if (blocks(query)) {
+			                rayQueryConfirmIntersectionEXT(query);
+			            } else {
+			                through *= translucentTint(query);
 			            }
 			        }
-			        if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
-			            light += through;
-			        }
 			    }
-			    pixels[index] = packUnorm4x8(vec4(light / float(samples), 1.0));
+			    bool shadowed = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+			    pixels[index] = shadowed ? 0xFF000000u : packUnorm4x8(vec4(through, 1.0));
 			}
 			""";
 
@@ -357,8 +346,7 @@ public final class RtShadows {
 			constants.putFloat(76, (float) Math.tan(Math.toRadians(sunRadius)));
 			constants.putFloat(80, towardsLight.x()).putFloat(84, towardsLight.y()).putFloat(88, towardsLight.z())
 					.putFloat(92, 0);
-			constants.putInt(96, w).putInt(100, h).putInt(104, (int) frameNumber++)
-					.putInt(108, dev.bedrockvisuals.render.OfflineRender.active() ? 1 : 0);
+			constants.putInt(96, w).putInt(100, h).putInt(104, (int) frameNumber++).putInt(108, 0);
 			PASS.dispatch(RtDevice.get(), w, h, List.of(new FrameCompute.Structure(frame.tlas()),
 					new FrameCompute.Buffer(frame.instances().buffer()), new FrameCompute.Image(depth),
 					new FrameCompute.Image(normal), new FrameCompute.Image(atlas)), constants);
