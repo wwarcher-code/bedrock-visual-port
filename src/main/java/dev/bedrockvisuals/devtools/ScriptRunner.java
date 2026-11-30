@@ -26,6 +26,7 @@ import net.minecraft.client.Screenshot;
  * <li>{@code /command} sends a command (the server's or a client one such as /bv);</li>
  * <li>{@code view <name>} shows a debug view by its enum name ({@code view OFF} for the normal picture);</li>
  * <li>{@code hud on|off}, {@code lighting on|off}, {@code fly on|off} (creative flight, so a teleport stays put);</li>
+ * <li>{@code stop}, taken as soon as it is appended: drops the lines still queued and any wait;</li>
  * <li>{@code clouds off|fast|fancy}, {@code transparency on|off} (improved transparency) set those options;</li>
  * <li>{@code vsync on|off}, {@code maxfps <n>} (260 for unlimited; also keeps the game from capping its frame
  * rate while no one touches it);</li>
@@ -201,7 +202,14 @@ public final class ScriptRunner {
 		while ((newline = partial.indexOf("\n")) >= 0) {
 			String line = partial.substring(0, newline).strip();
 			partial.delete(0, newline + 1);
-			if (!line.isEmpty() && !line.startsWith("#")) {
+			if (line.equals("stop")) {
+				// Drops what's still queued and any wait, at once: a long capture run can be ended without
+				// closing the game (while lines are left, the pause menu is kept shut).
+				BedrockVisualsClient.LOGGER.info("[script] stop: {} lines dropped", queued.size());
+				queued.clear();
+				waitUntil = 0;
+				moveSpeed = 0;
+			} else if (!line.isEmpty() && !line.startsWith("#")) {
 				queued.add(line);
 			}
 		}

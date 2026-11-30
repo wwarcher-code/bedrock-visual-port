@@ -293,13 +293,83 @@ public final class WaterColumns {
 	}
 
 	/**
+	 * Per chunk of the map: what was last written for it while it was held back ({@link #heldUntil}), and for
+	 * which chunk. The hold ends with its flags put right in this copy and written again, outside the remap's
+	 * budget: ended by mapping the chunk again, nearest first within the budget, a chunk at the edge of the
+	 * drawn ones stayed held for many seconds while the camera flew (there was always nearer work), its water
+	 * given way to Distant Horizons' picture, which has none inside the loaded chunks: dark squares on the
+	 * water that followed the camera.
+	 */
+	private static final ByteBuffer[] heldData = new ByteBuffer[32 * 32];
+	private static final long[] heldKey = new long[32 * 32];
+
+	static {
+		java.util.Arrays.fill(heldKey, Long.MIN_VALUE);
+	}
+
+	private static void keepHeld(int index, long key, ByteBuffer data) {
+		if (heldUntil[index] <= frame) {
+			heldKey[index] = Long.MIN_VALUE;
+			return;
+		}
+		if (heldData[index] == null) {
+			heldData[index] = MemoryUtil.memAlloc(16 * 16 * 8);
+		}
+		ByteBuffer copy = heldData[index];
+		copy.clear();
+		ByteBuffer source = data.duplicate();
+		source.clear().limit(16 * 16 * 8);
+		copy.put(source);
+		copy.flip();
+		heldKey[index] = key;
+	}
+
+	/** Ends the holds that are due: each held chunk's copy written again with its texels' flags at 1 (drawn). */
+	private static void releaseHolds() {
+		for (int index = 0; index < 32 * 32; index++) {
+			if (heldUntil[index] == 0 || heldUntil[index] > frame || heldKey[index] != checkedChunk[index]
+					|| heldKey[index] == Long.MIN_VALUE || !drawnChunk[index]) {
+				continue;
+			}
+			ByteBuffer copy = heldData[index];
+			for (int texel = 0; texel < 16 * 16; texel++) {
+				int at = texel * 8 + 6;
+				short alpha = copy.getShort(at);
+				if ((alpha & 3) == 2) {
+					copy.putShort(at, (short) ((alpha & ~3) | 1));
+				}
+			}
+			long key = heldKey[index];
+			int cx = (int) (key >> 32);
+			int cz = (int) key;
+			copy.rewind();
+			RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, copy, 0, 0,
+					Math.floorMod(cx * 16, SIZE), Math.floorMod(cz * 16, SIZE), 16, 16);
+			heldUntil[index] = 0;
+			heldKey[index] = Long.MIN_VALUE;
+		}
+	}
+
+	/**
 	 * Whether the chunk is one {@link #remapChangedChunks} follows and maps itself (drawn by Sodium, checked
 	 * since it came into reach): the band leaves it alone.
 	 */
 	private static boolean followed(int chunkX, int chunkZ) {
+		// Only within the reach remapChangedChunks follows: a chunk that left it still drawn (flying off faster
+		// than the remap's budget got round to the chunk's last change, when Sodium stopped drawing it) kept its
+		// record, and the band left it alone for good, mapped as Java's water that nothing drew any more.
+		// Distant Horizons' water there was taken for the ground under it: dark squares left behind on the sea.
+		if (Math.max(Math.abs(chunkX - followedCenterX), Math.abs(chunkZ - followedCenterZ)) > followedReach) {
+			return false;
+		}
 		int index = Math.floorMod(chunkZ, 32) * 32 + Math.floorMod(chunkX, 32);
 		return checkedChunk[index] == chunkKey(chunkX, chunkZ) && drawnChunk[index];
 	}
+
+	/** The chunk remapChangedChunks last followed the chunks around, and how far (chunks). */
+	private static int followedCenterX;
+	private static int followedCenterZ;
+	private static int followedReach = -1;
 
 	/** Chunks whose blocks or light changed since they were last mapped (LevelExtractorMixin). */
 	private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet DIRTY = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
@@ -321,6 +391,7 @@ public final class WaterColumns {
 	 */
 	private static void remapChangedChunks(ClientLevel level, int cameraChunkX, int cameraChunkZ) {
 		frame++;
+		releaseHolds();
 		synchronized (DIRTY) {
 			for (it.unimi.dsi.fastutil.longs.LongIterator it = DIRTY.iterator(); it.hasNext();) {
 				long key = it.nextLong();
@@ -334,6 +405,9 @@ public final class WaterColumns {
 			DIRTY.clear();
 		}
 		int reach = Math.min(renderDistance + 2, REMAP_REACH);
+		followedCenterX = cameraChunkX;
+		followedCenterZ = cameraChunkZ;
+		followedReach = reach;
 		int seaY = level.getSeaLevel() - 1;
 		long start = System.nanoTime();
 		boolean mappedOne = false;
@@ -344,9 +418,6 @@ public final class WaterColumns {
 				for (int dz = -ring; dz <= ring; dz++) {
 					int step = dz == -ring || dz == ring ? 1 : 2 * ring;
 					for (int dx = -ring; dx <= ring; dx += Math.max(step, 1)) {
-						if (mappedOne && System.nanoTime() - start > REMAP_BUDGET_NANOS) {
-							return;
-						}
 						int cx = cameraChunkX + dx;
 						int cz = cameraChunkZ + dz;
 						int index = Math.floorMod(cz, 32) * 32 + Math.floorMod(cx, 32);
@@ -359,6 +430,14 @@ public final class WaterColumns {
 						boolean dirty = checkedChunk[index] == key && dirtyChunk[index];
 						if (checkedChunk[index] == key && drawnChunk[index] == drawn && surfaceChunk[index] == surface
 								&& !holdEnds && !dirty) {
+							continue;
+						}
+						// Past the budget only the chunks Sodium no longer draws, cheap to map (no walk through
+						// their blocks): left for later behind the nearer chunks' changes, a chunk the camera
+						// was leaving stayed mapped as Java's water for seconds after Sodium stopped drawing it,
+						// and Distant Horizons' water there was taken for the ground under it: dark squares
+						// trailing behind the camera. The rest are looked at again next frame.
+						if (drawn && mappedOne && System.nanoTime() - start > REMAP_BUDGET_NANOS) {
 							continue;
 						}
 						boolean first = checkedChunk[index] != key;
@@ -388,6 +467,7 @@ public final class WaterColumns {
 						data.flip();
 						RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, data, 0, 0,
 								Math.floorMod(cx * 16, SIZE), Math.floorMod(cz * 16, SIZE), 16, 16);
+						keepHeld(index, key, data);
 						mappedOne = true;
 						remapped++;
 						ChunkChanges.mark(cx, cz); // its terrain tops, which the light volume reads
