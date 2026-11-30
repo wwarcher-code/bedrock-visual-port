@@ -805,3 +805,11 @@ hard-edged dark patch with a block-shaped corner on the floor and the back wall,
 touching brighter air was lit whole. Now the level is read where the short ray meets the face (between its
 corners, at the texel's point) and fades in over its first half level, so the edge follows the light's fall-off,
 one value per texel. (Faded over two levels, most of that room, at sky light 1 or 2, went much darker.)
+
+Bright strips down block corners there too: the small block's corner had a sky-blue strip a few texels wide, smooth
+across them, and under it a line one pixel wide. Pixels on a block's corner can carry one face's normal with their
+point just past that face's edge, in the air; they fed bounce cells in the face's plane past its edge with the
+light their rays found round the corner, and read them back (the line), and the B-spline over the 4 x 4 nearest
+cells blended those cells into the face beside them (the strip). Now a pixel whose short ray into its face meets
+nothing feeds no bounce cell, and the B-spline takes only the cells of the pixel's own block (it still smooths
+across each face; at block edges it stops, on the texel grid).

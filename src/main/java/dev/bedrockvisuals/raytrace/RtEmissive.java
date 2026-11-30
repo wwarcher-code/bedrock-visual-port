@@ -742,7 +742,14 @@ public final class RtEmissive {
 			    }
 			    placeTexel(slot, block, level);
 			    // The bounce also goes to the texel's bounce cell (TexelCache's bounceKey), which is what is shown.
-			    int bounceCell = findTexel(bounceKey(p, n, thinSheet, originBlock.xyz, level), true);
+			    // Not from a pixel off its face: on a block's corner a pixel can carry one face's normal with its point just
+			    // past that face's edge, in the air beside the block (a short ray into the face meets nothing there). It
+			    // fed cells in the face's plane past its edge with the light its rays found round the corner, and read
+			    // them back: a bright line one pixel wide down the block's edge.
+			    vec3 axisOf = abs(n);
+			    bool offFace = !thinSheet && max(axisOf.x, max(axisOf.y, axisOf.z)) >= 0.95
+			            && faceSky(p + n * 0.05, -n, 0.12) < 0.0;
+			    int bounceCell = offFace ? -1 : findTexel(bounceKey(p, n, thinSheet, originBlock.xyz, level), true);
 			    if (bounceCell >= 0) {
 			        seedBounceCell(bounceCell, p, n, thinSheet, level);
 			        placeTexel(bounceCell, block, bounceLevel(level));
@@ -1003,6 +1010,13 @@ public final class RtEmissive {
 			        for (int i = 0; i < 16; i++) {
 			            ivec2 corner = ivec2(i & 3, i >> 2);
 			            vec2 centre = (low + vec2(corner) - 0.5) * cellSize;
+			            // Only the cells of the pixel's own block: past the block's edge the cells in this face's plane
+			            // aren't its face's (the pixels on a block's corner, half on the next face, fed a few there with
+			            // the light their rays found round the corner), and blended in they lit a bright strip along
+			            // the block's edge, smooth across its texels.
+			            if (any(notEqual(floor(centre), floor(at)))) {
+			                continue;
+			            }
 			            vec3 point = p + u * (centre.x - at.x) + v * (centre.y - at.y);
 			            int cell = findTexel(bounceKey(point, n, false, originBlock.xyz, level), false);
 			            // Only cells of faces still there, seen in the last few passes: a block mined out of a wall left
