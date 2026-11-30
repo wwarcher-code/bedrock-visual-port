@@ -814,3 +814,10 @@ cells blended those cells into the face beside them (the strip). Now a pixel who
 nothing feeds no bounce cell, and with no stray cells the B-spline has nothing to blend in. (Limiting the B-spline
 to the pixel's own block as well cut the bounce off sharply at every block edge: a hard-edged light cutoff in the
 room's corner. Without the limit the corner stayed clean.)
+
+The sky's bounce deep in a room (2026-11-30): faded by the texel's Minecraft sky light, the bounce still went out
+where that falls to none, some 15 blocks from the air, though the texels' rays still found the room's opening.
+Inside the light volume a bounce ray that meets no face is now walked block by block through it (reachesSky): it
+counts as sky unless it crosses a solid block (it slipped through rock Sodium built no faces for) or leaves the
+volume through air with no sky light (a tall cave's). The sky-light fade applies only past the volume. The volume
+is the emitted light's binding 10 (EntityProbes shares it). Not yet checked in a cave where rays leak.

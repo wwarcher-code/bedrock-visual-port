@@ -312,8 +312,20 @@ public final class RayQuerySmokeTest {
 			Shaderc.shaderc_compile_options_set_target_env(options, Shaderc.shaderc_target_env_vulkan,
 					Shaderc.shaderc_env_version_vulkan_1_2);
 			Shaderc.shaderc_compile_options_set_target_spirv(options, Shaderc.shaderc_spirv_version_1_5);
-			long compiled = Shaderc.shaderc_compile_into_spv(compiler, source, Shaderc.shaderc_compute_shader,
-					"ray query smoke test", "main", options);
+			// The source on the heap: passed as a String it went through LWJGL's thread stack (64 KiB), which the
+			// ray-traced light's shader outgrew ("Out of stack space", the game stuck loading terrain).
+			ByteBuffer text = MemoryUtil.memUTF8(source, false);
+			ByteBuffer name = MemoryUtil.memUTF8("ray query smoke test");
+			ByteBuffer entry = MemoryUtil.memUTF8("main");
+			long compiled;
+			try {
+				compiled = Shaderc.shaderc_compile_into_spv(compiler, text, Shaderc.shaderc_compute_shader, name, entry,
+						options);
+			} finally {
+				MemoryUtil.memFree(text);
+				MemoryUtil.memFree(name);
+				MemoryUtil.memFree(entry);
+			}
 			try {
 				if (Shaderc.shaderc_result_get_compilation_status(compiled) != Shaderc.shaderc_compilation_status_success) {
 					throw new IllegalStateException("shader compile failed: " + Shaderc.shaderc_result_get_error_message(compiled));

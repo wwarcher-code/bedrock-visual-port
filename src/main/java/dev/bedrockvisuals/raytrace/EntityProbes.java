@@ -51,7 +51,6 @@ public final class EntityProbes {
 			layout(local_size_x = 64) in;
 			#define OUTPUT_BINDING 11
 			""" + RtEmissive.COMMON + """
-			layout(set = 0, binding = 10) uniform sampler2D LightVolumeMap;
 			struct Probe { ivec4 cell; vec4 face[12]; };
 			layout(set = 0, binding = CACHE_BINDING, std430) buffer ProbeStore { TexelEntry cacheEntries[CACHE_ENTRIES]; Probe probes[]; };
 			const ivec3 GRID = ivec3(PROBES_X, PROBES_Y, PROBES_Z);
@@ -67,9 +66,7 @@ public final class EntityProbes {
 
 			// Whether the block at a world position is solid and opaque (the light volume's blue, LightVolume).
 			bool solidAt(ivec3 world) {
-			    ivec3 size = ivec3(128, 48, 128);
-			    ivec3 c = world - size * ivec3(floor(vec3(world) / vec3(size)));
-			    return texelFetch(LightVolumeMap, ivec2((c.y % 8) * 128 + c.x, (c.y / 8) * 128 + c.z), 0).b > 0.5;
+			    return volumeCell(world).b > 0.5;
 			}
 
 			// One sample of the light from emissive texels arriving at point p (g in the light grid) from any
@@ -289,7 +286,7 @@ public final class EntityProbes {
 	static void dispatch(RtDevice rt, List<FrameCompute.Binding> emissiveBindings, ByteBuffer constants,
 			GpuTextureView lightVolume, GpuTextureView fallback, RtScene.Frame frame) {
 		List<FrameCompute.Binding> bindings = new ArrayList<>(emissiveBindings);
-		bindings.add(new FrameCompute.Image(lightVolume != null ? lightVolume : fallback));
+		// The light volume is the emitted light's last binding (10) already.
 		PASS.dispatch(rt, ATLAS_WIDTH, ATLAS_HEIGHT, bindings, constants, new int[][] {{(COUNT + 63) / 64, 1, 1}});
 		cornerX = frame.originX() - X / 2;
 		cornerY = frame.originY() - Y / 2;

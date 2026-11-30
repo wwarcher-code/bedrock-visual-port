@@ -80,6 +80,9 @@ public final class RtEmissive {
 			    vec4 lavaSprites[2];   // the block atlas's rectangles (u0, v0, u1, v1) of lava's still and flowing
 			                           // textures: lava glows all over (GATHER)
 			};
+			// The blocks around the camera (LightVolume): sky light in red, solid and opaque blocks in blue; wrapped by
+			// world position. Present when entityCount.z is 1.
+			layout(set = 0, binding = 10) uniform sampler2D LightVolumeMap;
 			layout(set = 0, binding = OUTPUT_BINDING, std430) writeonly buffer Output { uvec2 pixels[]; };
 			layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Words { uint w[]; };
 			layout(push_constant) uniform Params {
@@ -314,8 +317,62 @@ public final class RtEmissive {
 			// slipped into the rock), not out to the sky.
 			float originSky = 1.0;
 
-			vec3 skyBounce(vec3 direction, vec3 tint) {
-			    return skyBounceLight.w > 0.5 && direction.y > 0.0 ? skyBounceLight.rgb * tint * originSky : vec3(0.0);
+			// The light volume's cell at a world block.
+			vec4 volumeCell(ivec3 world) {
+			    ivec3 size = ivec3(128, 48, 128);
+			    ivec3 c = world - size * ivec3(floor(vec3(world) / vec3(size)));
+			    return texelFetch(LightVolumeMap, ivec2((c.y % 8) * 128 + c.x, (c.y / 8) * 128 + c.z), 0);
+			}
+
+			// Whether a point (relative to the scene's origin) is well inside the light volume (LightVolume keeps 63
+			// blocks each way across and 23 up and down, less the camera's travel since each slice was written).
+			bool inLightVolume(vec3 p) {
+			    vec3 d = abs(p - camera.xyz);
+			    return entityCount.z != 0 && max(d.x, d.z) < 56.0 && d.y < 18.0;
+			}
+
+			// Whether a bounce ray that met no face reached the sky, walked block by block through the light volume:
+			// 0 if it crosses a solid block (it slipped through the rock, where Sodium built no faces), else whether
+			// the air it leaves the volume through has sky light (a tall cave's air goes on past the volume).
+			float reachesSky(vec3 origin, vec3 direction) {
+			    vec3 start = origin + vec3(originBlock.xyz);
+			    ivec3 cell = ivec3(floor(start));
+			    ivec3 stepDir = ivec3(sign(direction));
+			    vec3 inv = 1.0 / max(abs(direction), vec3(1e-6));
+			    vec3 tMax = (vec3(stepDir) * (vec3(cell) + 0.5 - start) + 0.5) * inv;
+			    float sky = volumeCell(cell).r;
+			    for (int i = 0; i < 160; i++) {
+			        if (tMax.x < tMax.y && tMax.x < tMax.z) {
+			            cell.x += stepDir.x;
+			            tMax.x += inv.x;
+			        } else if (tMax.y < tMax.z) {
+			            cell.y += stepDir.y;
+			            tMax.y += inv.y;
+			        } else {
+			            cell.z += stepDir.z;
+			            tMax.z += inv.z;
+			        }
+			        if (!inLightVolume(vec3(cell - originBlock.xyz) + 0.5)) {
+			            return sky > 0.0 ? 1.0 : 0.0;
+			        }
+			        vec4 here = volumeCell(cell);
+			        if (here.b > 0.5) {
+			            return 0.0;
+			        }
+			        sky = here.r;
+			    }
+			    return sky > 0.0 ? 1.0 : 0.0;
+			}
+
+			vec3 skyBounce(vec3 origin, vec3 direction, vec3 tint) {
+			    if (skyBounceLight.w < 0.5 || direction.y <= 0.0) {
+			        return vec3(0.0);
+			    }
+			    // Inside the light volume the ray itself says whether it reached the sky (reachesSky): the light falls
+			    // off with how much of the sky a texel's rays find, deep into a room lit from its side. (By the texel's
+			    // Minecraft sky light alone, it went out at once where that falls to none, some 15 blocks in.)
+			    float sky = inLightVolume(origin) ? reachesSky(origin, direction) : originSky;
+			    return skyBounceLight.rgb * tint * sky;
 			}
 
 			// The light a bounce ray from origin sends back from the surface it meets: the sun or moon on it (its own
@@ -343,7 +400,7 @@ public final class RtEmissive {
 			    }
 			    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
 			        vec3 tint = crossed ? transmittance(origin, direction, 1024.0, 0x01u) : vec3(1.0);
-			        return skyBounce(direction, tint * exp(-WATER_SKY_EXTINCTION * inWater));
+			        return skyBounce(origin, direction, tint * exp(-WATER_SKY_EXTINCTION * inWater));
 			    }
 			    // The glass between: the colour it lets through to the surface met (a second ray, only when crossed).
 			    vec3 through = crossed ? transmittance(origin, direction,
@@ -441,7 +498,7 @@ public final class RtEmissive {
 			#extension GL_EXT_buffer_reference_uvec2 : require
 			#extension GL_EXT_scalar_block_layout : require
 			layout(local_size_x = 8, local_size_y = 8) in;
-			#define OUTPUT_BINDING 10
+			#define OUTPUT_BINDING 11
 			""";
 
 	/** Stage 1, a thread a pixel: samples of the light at the pixel's texel, added to its cache entry. */
@@ -837,7 +894,7 @@ public final class RtEmissive {
 			#extension GL_EXT_buffer_reference_uvec2 : require
 			#extension GL_EXT_scalar_block_layout : require
 			layout(local_size_x = 64) in;
-			#define OUTPUT_BINDING 10
+			#define OUTPUT_BINDING 11
 			""" + COMMON + """
 			void main() {
 			    blendTexel(gl_GlobalInvocationID.x, size.z, float(originBlock.w));
@@ -1083,7 +1140,7 @@ public final class RtEmissive {
 			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
 			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
 			VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-			VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, 128, 8, GpuFormat.RGBA16_FLOAT);
+			VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER}, 128, 8, GpuFormat.RGBA16_FLOAT);
 
 	private static Mode mode = Mode.OFF;
 	private static boolean bounce;
@@ -1427,7 +1484,8 @@ public final class RtEmissive {
 					new FrameCompute.Buffer(frame.instances().buffer()), new FrameCompute.Image(depth),
 					new FrameCompute.Image(normal), new FrameCompute.Image(atlas), new FrameCompute.Image(materials),
 					new FrameCompute.Buffer(grid.lights().buffer()), new FrameCompute.Buffer(grid.cells().buffer()),
-					new FrameCompute.Buffer(TexelCache.buffer(rt).buffer()), new FrameCompute.Buffer(params.buffer()));
+					new FrameCompute.Buffer(TexelCache.buffer(rt).buffer()), new FrameCompute.Buffer(params.buffer()),
+					new FrameCompute.Image(lightVolume != null ? lightVolume : materials));
 			PASS.dispatch(rt, w * 3, h, bindings, constants, new int[][] {{(w + 7) / 8, (h + 7) / 8, 1},
 					{TexelCache.ENTRIES / 64, 1, 1}, {(w + 7) / 8, (h + 7) / 8, 1}});
 			if (last) {
