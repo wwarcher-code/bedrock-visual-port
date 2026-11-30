@@ -159,6 +159,7 @@ struct WaterSurface {
     float fresnel;
     vec3 transmittance;  // along the path from the surface to the bottom
     float path;          // blocks of water from the surface to the bottom along the view
+    float behindPath;    // blocks from the surface to what's drawn opaque behind it (BOTTOMLESS for none)
     float beneathSky;    // the sky light of the water over what's beneath (water_columns.glsl), or -1 if unmapped
     float beneathLit;    // 1 where what's beneath is in sunlight (the outer cascade), 0 in shade
     bool scatters;       // the water's in-scattered light is this pass's to add (the lighting pass's map missed it)
@@ -361,6 +362,7 @@ WaterSurface waterSurface(vec3 faceNormal, vec3 tangent, vec3 bitangent) {
     float waterPath = UnderwaterParams.x < 0.5 ? waterExit(v_Position, normalize(v_Position), path) : path;
     s.transmittance = exp(-(Absorption.rgb + Scattering.rgb) * path - vec3(WATER_VOLUME_EXTINCTION) * waterPath);
     s.path = waterPath;
+    s.behindPath = path;
     s.scatters = UnderwaterParams.x < 0.5;
     s.beneathLit = 1.0;
     s.beneathSky = -1.0;
@@ -881,6 +883,52 @@ vec3 waterColor(WaterSurface s, float albedo) {
             skyAccess = min(skyAccess, waterSkyAccess(clamp(here.x + 1.0 / 15.0, 0.0, 1.0)) * step(0.0001, here.x));
         }
         transmitted += waterInScatter(normalize(v_Position), s.path, sunVisibility, skyAccess);
+    }
+    // A waterfall in front of a lake: drawn opaque over the scene copied before any water, it showed the
+    // lake's bed as if the lake had no surface (no reflection, none of the lake's look beside it), and its own
+    // water took nothing away there (the bed's flag), while land behind it was dimmed by all the water in
+    // front: through the waterfall the lake and the shore didn't match. The lake's surface, where the view
+    // crosses it behind the waterfall, is drawn here: its waves' mirror (the sky, the screen where the march
+    // hits) over the bed beneath, seen through the water up to it as land is (WaterExtinction all the way, the
+    // volume's own over the waterfall's water).
+    if (!s.top && s.flagged && UnderwaterParams.x < 0.5) {
+        vec3 dir = normalize(v_Position);
+        WaterColumn lakeColumn;
+        vec3 bed = v_Position + dir * s.behindPath;
+        if (dir.y < -0.01 && waterColumnAt(waterTestPoint(bed), lakeColumn)) {
+            float toLake = (lakeColumn.surface - WaterColumnOrigin.y - v_Position.y) / dir.y;
+            if (toLake > 0.0 && toLake < s.behindPath) {
+                vec3 onLake = v_Position + dir * toLake;
+                vec3 lakeNormal = withWaves(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), onLake);
+                vec3 lakeMirror = reflect(dir, lakeNormal);
+                lakeMirror.y = max(lakeMirror.y, 0.02);
+                lakeMirror = normalize(lakeMirror);
+                float lakeFade = pow(clamp((lakeColumn.sky * 15.0 - 12.0) / 3.0, 0.0, 1.0), 3.0) * 0.5;
+                if (lakeFade < 0.5 && inLightVolume(onLake + vec3(0.0, 0.1, 0.0))) {
+                    lakeFade = max(lakeFade, 0.5 * voxelRayVisibility(onLake + vec3(0.0, 0.1, 0.0), lakeMirror, 96));
+                }
+                vec3 lakeSky = AtmosphereZenith.w > 0.5
+                        ? bedrockSkyReflection(lakeMirror, s.roughness, sunDir, moonDir)
+                        : mix(SkyColor.rgb, SkyHorizonColor.rgb, 0.3 * (1.0 - clamp(lakeMirror.y * 0.5 + 0.5, 0.0, 1.0)));
+                // The march takes no hit behind the reflecting face's plane: here the lake's, not the
+                // waterfall's (the shore behind the waterfall was refused, and the lake reflected sky there).
+                vec3 fallFace = reflectingFace;
+                reflectingFace = vec3(0.0, 1.0, 0.0);
+                vec4 lakeHit = ssrWeight > 0.0
+                        ? screenSpaceReflection(onLake + lakeNormal * 0.02, lakeMirror, size, flipY) : vec4(0.0);
+                reflectingFace = fallFace;
+                vec3 lakeReflection = mix(lakeSky * lakeFade, lakeHit.rgb, lakeHit.a * ssrWeight);
+                float lakeCos = clamp(dot(lakeNormal, -dir), 0.0, 1.0);
+                float lakeFresnel = WATER_F0 + (1.0 - WATER_F0) * pow(1.0 - lakeCos, 5.0);
+                vec3 lake = lakeFresnel * lakeReflection + (1.0 - lakeFresnel) * beneath;
+                float fall = min(s.path, toLake);
+                vec3 throughFall = exp(-(Absorption.rgb + Scattering.rgb) * toLake
+                        - vec3(WATER_VOLUME_EXTINCTION) * fall);
+                float fallSky = waterSkyAccess(clamp(levels.y + 1.0 / 15.0, 0.0, 1.0));
+                transmitted = lake * throughFall
+                        + waterInScatter(dir, fall, s.beneathLit, min(VolumeCamera.x, fallSky));
+            }
+        }
     }
     vec3 surfaceLight = specularScale * reflection + glint;
     // DeferredWater fogs the surface's own light like terrain: towards the sky radiance (blended to the
