@@ -56,6 +56,7 @@ layout(std140) uniform ProbeFaces {
 
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 skyColor; // the sky and clouds alone (SkyProbe's sky probe)
 
 vec4 faceTexel(int face, vec2 uv) {
     if (face == 0) return texture(ProbeFace0, uv);
@@ -164,6 +165,7 @@ void main() {
     // The clouds, from the camera out (no mesh in the probe), each texel's footprint about its angle.
     vec4 clouds = farCloudsBeyond(d, 1e9, 3.0 / PROBE_SIZE, 0.0);
     sky = mix(sky, clouds.rgb, clouds.a);
+    skyColor = vec4(sky, 1.0);
     vec4 scene = ProbeFacesParams.x > 0.5 ? captured(d) : vec4(0.0);
     if (scene.a < 0.5) {
         vec4 far = distantTerrain(d);

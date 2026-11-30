@@ -41,6 +41,7 @@ layout(std140) uniform RtShadowData {
 
 #include <bedrockvisuals:common.glsl>
 #define SKY_PROBE SkyProbe
+#define SKY_ONLY_PROBE SkyOnlyProbe
 #include <bedrockvisuals:sky.glsl>
 #define WATER_COLUMNS WaterColumnMap
 #include <bedrockvisuals:water_columns.glsl>
@@ -782,7 +783,8 @@ vec3 distantWaterSurface(vec3 below, vec3 ray, float surface, float ground, vec3
     }
     vec3 mirror = reflect(ray, n);
     // DH's terrain has full sky light: the probe at IBLParameters.z 0.5.
-    vec3 sky = AtmosphereZenith.w > 0.5 ? bedrockSkyReflection(mirror, ROUGHNESS, sunDir, moonDir)
+    // Where its march below would have found the terrain on the screen, the probe's sky alone (sky.glsl).
+    vec3 sky = AtmosphereZenith.w > 0.5 ? bedrockSkyReflectionFrom(ray * surface, mirror, ROUGHNESS, sunDir, moonDir)
             : mix(SkyColor.rgb, SkyHorizonColor.rgb, 0.3);
     vec3 glint = vec3(0.0);
     float nDotL = dot(n, sunDir);

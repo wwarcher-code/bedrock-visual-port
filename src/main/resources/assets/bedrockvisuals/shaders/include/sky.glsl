@@ -26,6 +26,9 @@ layout(std140) uniform AtmosphereData {
 #ifdef SKY_PROBE
 uniform sampler2D SKY_PROBE;    // Bedrock's sky probe: the sky, convolved per roughness into 10 mips (SkyProbe)
 #endif
+#ifdef SKY_ONLY_PROBE
+uniform sampler2D SKY_ONLY_PROBE; // the same, of the sky and clouds alone, without the captured terrain
+#endif
 
 // How much of the sky covers terrain at this distance (Bedrock's FogAndDistanceControl): 0 to 1 between the
 // air fog's start and end.
@@ -101,6 +104,36 @@ vec3 bedrockSkyReflection(vec3 d, float roughness, vec3 sunDir, vec3 moonDir) {
         sky = mix(sky, (sky + ring) / 9.0, clamp(mip * 2.0, 0.0, 1.0));
     }
     return sky * AtmosphereHorizon.w;
+}
+
+// The reflection the probe gives a ray from the camera-relative point origin along d (unit), where the screen's
+// march found nothing. The probe holds the terrain as seen from the camera, so it stands in for what lies off
+// the screen; but a ray that stays on the screen all the way (its vanishing point on the screen too: a straight
+// path between two points on the screen stays on it) was followed there and met only sky. Bedrock's falls back
+// to the whole probe either way, and far water reflected the terrain beside the camera (a floating platform's
+// dark underside, a pillar) in long blurred streaks where its own rays saw sky. Such rays take the probe's sky
+// and clouds alone, fading to the whole probe within a tenth of the screen of its edges.
+vec3 bedrockSkyReflectionFrom(vec3 origin, vec3 d, float roughness, vec3 sunDir, vec3 moonDir) {
+    vec3 whole = bedrockSkyReflection(d, roughness, sunDir, moonDir);
+#ifdef SKY_ONLY_PROBE
+    if (SkyProbeParams.x > 0.5) {
+        vec4 start = ViewProjection * vec4(origin, 1.0);
+        vec4 end = ViewProjection * vec4(d, 0.0);
+        if (start.w > 0.0 && end.w > 0.0) {
+            vec2 a = start.xy / start.w * 0.5 + 0.5;
+            vec2 b = end.xy / end.w * 0.5 + 0.5;
+            vec2 inside = min(min(a, 1.0 - a), min(b, 1.0 - b));
+            float onScreen = smoothstep(0.0, 0.1, min(inside.x, inside.y));
+            if (onScreen > 0.0) {
+                float smoothness = clamp(1.0 - roughness, 0.0, 1.0);
+                float mip = 1.0 - smoothness * smoothness;
+                vec3 skyAlone = textureLod(SKY_ONLY_PROBE, octahedralEncode(d), mip * SkyProbeParams.y).rgb;
+                return mix(whole, skyAlone, onScreen);
+            }
+        }
+    }
+#endif
+    return whole;
 }
 
 #endif

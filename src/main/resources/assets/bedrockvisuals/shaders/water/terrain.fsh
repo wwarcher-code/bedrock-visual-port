@@ -14,6 +14,7 @@
 #include <minecraft:oit.glsl>
 #include <bedrockvisuals:common.glsl>
 #define SKY_PROBE SkyProbe
+#define SKY_ONLY_PROBE SkyOnlyProbe
 #include <bedrockvisuals:sky.glsl>
 #define LOCAL_EXPOSURE_APPLY
 #include <bedrockvisuals:local_exposure.glsl>
@@ -793,7 +794,8 @@ vec3 waterColor(WaterSurface s, float albedo) {
     vec3 skyReflection;
     if (AtmosphereZenith.w > 0.5) {
         // Bedrock's sky probe is its sky (the atmosphere function), so the water reflects the same sky.
-        skyReflection = bedrockSkyReflection(mirror, s.roughness, sunDir, moonDir) * iblFade;
+        // Where the screen's march would have found the terrain on the screen, its sky alone (sky.glsl).
+        skyReflection = bedrockSkyReflectionFrom(v_Position, mirror, s.roughness, sunDir, moonDir) * iblFade;
     } else {
         float horizonShare = 0.3 * (1.0 - clamp(mirror.y * 0.5 + 0.5, 0.0, 1.0));
         skyReflection = mix(SkyColor.rgb, SkyHorizonColor.rgb, horizonShare) * iblFade;

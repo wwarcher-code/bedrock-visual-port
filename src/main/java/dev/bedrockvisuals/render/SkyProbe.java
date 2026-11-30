@@ -83,14 +83,25 @@ public final class SkyProbe {
 			.withUniform("ProbeBase", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("ProbeData", UniformType.UNIFORM_BUFFER)
 			.build();
-	private static final RenderPipeline BASE = pipeline("base", BASE_LAYOUT);
-	private static final RenderPipeline FILTER = pipeline("filter", FILTER_LAYOUT);
+	private static final RenderPipeline BASE = pipeline("base", BASE_LAYOUT, 2);
+	private static final RenderPipeline FILTER = pipeline("filter", FILTER_LAYOUT, 1);
 
 	private static GpuTexture base;
 	private static GpuTextureView baseView;
 	private static GpuTexture probe;
 	private static GpuTextureView probeView;
 	private static final GpuTextureView[] mipViews = new GpuTextureView[MAX_MIPS];
+	/**
+	 * The probe's sky and clouds alone, without the terrain (the base pass's second target, filtered into the same
+	 * mips): for reflections whose ray stayed on the screen and found nothing there (sky.glsl). The probe is
+	 * captured at the camera, so far water reflecting it showed the terrain beside the camera (a floating
+	 * platform's underside, a pillar) where its own ray, which the screen's march followed, met only sky.
+	 */
+	private static GpuTexture skyBase;
+	private static GpuTextureView skyBaseView;
+	private static GpuTexture skyProbe;
+	private static GpuTextureView skyProbeView;
+	private static final GpuTextureView[] skyMipViews = new GpuTextureView[MAX_MIPS];
 	private static final GpuBuffer[] mipData = new GpuBuffer[MAX_MIPS];
 	private static int frame;
 	private static boolean drawn;
@@ -101,8 +112,13 @@ public final class SkyProbe {
 	private SkyProbe() {
 	}
 
-	private static RenderPipeline pipeline(String name, BindGroupLayout layout) {
-		return RenderPipeline.builder()
+	private static RenderPipeline pipeline(String name, BindGroupLayout layout, int targets) {
+		RenderPipeline.Builder builder = RenderPipeline.builder();
+		for (int t = 1; t < targets; t++) {
+			builder.withColorTargetState(t, new ColorTargetState(Optional.empty(), BloomPass.HDR_FORMAT,
+					ColorTargetState.WRITE_ALL));
+		}
+		return builder
 				.withLocation(Identifier.fromNamespaceAndPath("bedrockvisuals", "pipeline/sky_probe_" + name))
 				.withVertexShader(Identifier.withDefaultNamespace("core/screenquad"))
 				.withFragmentShader(Identifier.fromNamespaceAndPath("bedrockvisuals", "sky/probe_" + name))
@@ -185,7 +201,7 @@ public final class SkyProbe {
 				// Without a map yet the shader skips the march (DistantMapOrigin.w 0).
 				GpuTextureView heights = DistantHeights.view() != null ? DistantHeights.view() : cells;
 				GpuTextureView colours = DistantHeights.colourView() != null ? DistantHeights.colourView() : cells;
-				draw(encoder, baseView, "base", pass -> {
+				draw(encoder, baseView, skyBaseView, "base", pass -> {
 					pass.setPipeline(RenderSystem.getCompiledPipeline(BASE));
 					SceneProbe.bindFaces(pass);
 					pass.setUniform("LightingData", lightingData);
@@ -212,9 +228,14 @@ public final class SkyProbe {
 			mipsPending = false;
 			for (int m = 0; m < mips; m++) {
 				int mip = m;
-				draw(encoder, mipViews[m], "mip " + m, pass -> {
+				draw(encoder, mipViews[m], null, "mip " + m, pass -> {
 					pass.setPipeline(RenderSystem.getCompiledPipeline(FILTER));
 					pass.setUniform("ProbeBase", baseView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+					pass.setUniform("ProbeData", mipData[mip]);
+				});
+				draw(encoder, skyMipViews[m], null, "sky mip " + m, pass -> {
+					pass.setPipeline(RenderSystem.getCompiledPipeline(FILTER));
+					pass.setUniform("ProbeBase", skyBaseView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 					pass.setUniform("ProbeData", mipData[mip]);
 				});
 			}
@@ -226,10 +247,14 @@ public final class SkyProbe {
 		}
 	}
 
-	private static void draw(CommandEncoder encoder, GpuTextureView target, String label, Consumer<RenderPass> setup) {
-		RenderPassDescriptor descriptor = RenderPassDescriptor.builder(() -> "Bedrock Visuals sky probe " + label)
-				.withColorAttachment(target, Optional.of(new Vector4f(0)))
-				.build();
+	private static void draw(CommandEncoder encoder, GpuTextureView target, GpuTextureView second, String label,
+			Consumer<RenderPass> setup) {
+		RenderPassDescriptor.Builder builder = RenderPassDescriptor.builder(() -> "Bedrock Visuals sky probe " + label)
+				.withColorAttachment(target, Optional.of(new Vector4f(0)));
+		if (second != null) {
+			builder.withColorAttachment(second, Optional.of(new Vector4f(0)));
+		}
+		RenderPassDescriptor descriptor = builder.build();
 		try (RenderPass pass = encoder.createRenderPass(descriptor)) {
 			setup.accept(pass);
 			pass.draw(3, 1, 0, 0);
@@ -252,6 +277,8 @@ public final class SkyProbe {
 		base = device.createTexture(() -> "Bedrock Visuals sky probe base", usage | GpuTexture.USAGE_COPY_SRC,
 				BloomPass.HDR_FORMAT, size, size, 1, 1);
 		baseView = device.createTextureView(base);
+		skyBase = device.createTexture(() -> "Bedrock Visuals sky probe sky base", usage, BloomPass.HDR_FORMAT, size, size, 1, 1);
+		skyBaseView = device.createTextureView(skyBase);
 		previousBase = device.createTexture(() -> "Bedrock Visuals sky probe previous base",
 				GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST, BloomPass.HDR_FORMAT, size, size, 1, 1);
 		previousBaseView = device.createTextureView(previousBase);
@@ -266,9 +293,13 @@ public final class SkyProbe {
 		blendStart = 0;
 		probe = device.createTexture(() -> "Bedrock Visuals sky probe", usage, BloomPass.HDR_FORMAT, size, size, 1, mips);
 		probeView = device.createTextureView(probe);
+		skyProbe = device.createTexture(() -> "Bedrock Visuals sky probe, sky alone", usage, BloomPass.HDR_FORMAT, size, size, 1,
+				mips);
+		skyProbeView = device.createTextureView(skyProbe);
 		CommandEncoder encoder = device.createCommandEncoder();
 		for (int m = 0; m < mips; m++) {
 			mipViews[m] = device.createTextureView(probe, m, 1);
+			skyMipViews[m] = device.createTextureView(skyProbe, m, 1);
 			int mip = m;
 			mipData[m] = device.createBuffer(() -> "Bedrock Visuals sky probe mip " + mip,
 					GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16);
@@ -290,6 +321,10 @@ public final class SkyProbe {
 				mipViews[m].close();
 				mipViews[m] = null;
 			}
+			if (skyMipViews[m] != null) {
+				skyMipViews[m].close();
+				skyMipViews[m] = null;
+			}
 			if (mipData[m] != null) {
 				mipData[m].close();
 				mipData[m] = null;
@@ -297,6 +332,14 @@ public final class SkyProbe {
 		}
 		probeView.close();
 		probe.close();
+		skyProbeView.close();
+		skyProbe.close();
+		skyBaseView.close();
+		skyBase.close();
+		skyProbe = null;
+		skyProbeView = null;
+		skyBase = null;
+		skyBaseView = null;
 		baseView.close();
 		base.close();
 		previousBaseView.close();
@@ -327,6 +370,11 @@ public final class SkyProbe {
 	/** The probe with all its mips, or null before the first. */
 	static GpuTextureView view() {
 		return probeView;
+	}
+
+	/** The probe's sky and clouds alone, with all its mips, or null before the first. */
+	static GpuTextureView skyView() {
+		return skyProbeView;
 	}
 
 	public static String status() {

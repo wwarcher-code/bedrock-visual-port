@@ -72,6 +72,7 @@ public final class LightingPass {
 			.withUniform("DistantHeightMap", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("DistantLightMap", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("SkyProbe", UniformType.COMBINED_IMAGE_SAMPLER)
+			.withUniform("SkyOnlyProbe", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("SunTexture", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("LightVolumeMap", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("PointLightData", UniformType.UNIFORM_BUFFER)
@@ -367,6 +368,8 @@ public final class LightingPass {
 			pass.setUniform("RtEntityData", rtEntityData);
 			GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 			pass.setUniform("SkyProbe", SkyProbe.view() != null ? SkyProbe.view() : gbuffer.depthView(),
+					RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true));
+			pass.setUniform("SkyOnlyProbe", SkyProbe.skyView() != null ? SkyProbe.skyView() : gbuffer.depthView(),
 					RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true));
 			pass.setUniform("SunTexture", SunMoon.sunView() != null ? SunMoon.sunView() : gbuffer.depthView(), nearest);
 			// The light at each point of the water's haze (waterHaze; LightVolumeOrigin.w says whether it's there).
