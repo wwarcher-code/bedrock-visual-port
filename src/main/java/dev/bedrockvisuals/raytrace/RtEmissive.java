@@ -59,6 +59,12 @@ public final class RtEmissive {
 			layout(set = 0, binding = 6, std430) readonly buffer Lights { Light lights[]; };
 			// About how many of a texel's pixels trace samples into it each frame (TRACE).
 			const float TEXEL_SAMPLES = 16.0;
+			// In exports, pixels a texel's samples come from a pass (each tracing all its samples): up close a texel
+			// covers hundreds of pixels at 1080p, all of which traced into it, every pass.
+			const float EXPORT_TEXEL_PIXELS = 32.0;
+			// In exports, the share of its samples a pixel in the overscan margin traces (ExportOverscan): the
+			// margin is there for the reflections, not to be seen itself.
+			const int MARGIN_SAMPLE_DIVISOR = 4;
 			// Per cell, PER_CELL + 1 vec4s (its count; then each light's centre and power); then each entry's light
 			// index, the top bit set for a light that stands in for block light (EmissiveLights).
 			layout(set = 0, binding = 7, std430) readonly buffer Cells { vec4 cells[]; };
@@ -88,9 +94,10 @@ public final class RtEmissive {
 			layout(push_constant) uniform Params {
 			    mat4 inverseViewProjection; // clip space to camera-relative world space (the lighting pass's)
 			    vec4 camera;                // xyz: the camera relative to the scene's origin; w: pixels a block spans one
-			                                // block away (0 in exports: every pixel traces)
+			                                // block away
 			    vec4 grid;                  // xyz: the scene's origin relative to the light grid's corner; w: samples
-			    uvec4 size;                 // xy: the G-buffer's size; z: the frame number
+			    uvec4 size;                 // xy: the G-buffer's size; z: the frame number; w: bit 0 exporting,
+			                                // bit 1 every texel traces, bits 2 to 13 the overscan margin
 			    ivec4 originBlock;          // xyz: the scene's origin in world blocks; w: samples a texel's history holds
 			};
 
@@ -743,8 +750,9 @@ public final class RtEmissive {
 			    bool thinned = false;
 			    // A texel near the camera covers many pixels, each of which traced its own samples into it: some 140
 			    // at four blocks at 1080p. Each pixel now traces with the chance that gives its texel about
-			    // TEXEL_SAMPLES a frame (all of them for texels a few pixels wide, and while a texel is new). Not in
-			    // exports (camera.w 0 there).
+			    // TEXEL_SAMPLES a frame (all of them for texels a few pixels wide, and while a texel is new). In
+			    // exports, about EXPORT_TEXEL_PIXELS of its pixels a pass.
+			    bool exporting = (size.w & 1u) != 0u;
 			    if (held >= 5.0 && camera.w > 0.0) {
 			        vec3 toCamera = camera.xyz - p;
 			        float distance = max(length(toCamera), 0.5);
@@ -752,7 +760,7 @@ public final class RtEmissive {
 			        float pixels = side * side * max(abs(dot(n, toCamera / distance)), 0.2);
 			        uint h = texelHash((pixel.y * size.x + pixel.x) ^ texelHash(size.z + 0x2545f491u));
 			        float chance = float(h) / 4294967296.0 * pixels;
-			        thinned = chance > TEXEL_SAMPLES;
+			        thinned = chance > (exporting ? EXPORT_TEXEL_PIXELS : TEXEL_SAMPLES);
 			        // Shadow samples: from about SHADOW_PIXELS of the texel's pixels (some 250 samples a frame).
 			        shadowAbout = shadowAbout && chance <= SHADOW_PIXELS;
 			        if (thinned && !shadowAbout) {
@@ -760,6 +768,14 @@ public final class RtEmissive {
 			        }
 			    }
 			    int samples = max(int(grid.w), 1);
+			    // The overscan margin (size.w's bits 2 to 13: its width each side; its height in proportion).
+			    uint marginX = (size.w >> 2u) & 0xFFFu;
+			    if (exporting && marginX > 0u) {
+			        uint marginY = uint(float(marginX) * float(size.y) / float(size.x) + 0.5);
+			        if (pixel.x < marginX || pixel.x >= size.x - marginX || pixel.y < marginY || pixel.y >= size.y - marginY) {
+			            samples = max(samples / MARGIN_SAMPLE_DIVISOR, 1);
+			        }
+			    }
 			    if (held < 5.0) {
 			        samples = max(samples, int(12.0 / (held + 1.0)));
 			    }
@@ -844,8 +860,8 @@ public final class RtEmissive {
 			                shadowed);
 			        // Half the samples trace the bounce, counted twice (soft light: as clean, 0.45 ms less at 1080p); all of
 			        // them in exports.
-			        bool bounces = switches.y > 0.5 && (camera.w <= 0.0 || random() < 0.5);
-			        vec3 bounced = bounces ? bounceSample(p, n, thinSheet, sequence3(stream + 1u)) * (camera.w > 0.0 ? 2.0 : 1.0)
+			        bool bounces = switches.y > 0.5 && (exporting || random() < 0.5);
+			        vec3 bounced = bounces ? bounceSample(p, n, thinSheet, sequence3(stream + 1u)) * (exporting ? 1.0 : 2.0)
 			                : vec3(0.0);
 			        // The bounce goes to the texel too, for bounce rays meeting it (bounceRadiance: one lookup).
 			        addSample(slot, emitted, bounced);
@@ -1187,10 +1203,11 @@ public final class RtEmissive {
 	private static final int SKY_AT = ENTITY_LIGHTS_AT + 16 + EntityLights.MAX * EntityLights.BYTES;
 	/**
 	 * Trace passes per output frame in exports (each adds its samples and carries the light one bounce further),
-	 * shared out among its sub-frames, at least one each: 4 a sub-frame at 8. Four a sub-frame at the developer's 64
-	 * took a frame to 256 passes, over a dozen seconds at 4K, for light as settled as at 32.
+	 * shared out among its sub-frames, at least one each: 2 a sub-frame at 8. Four a sub-frame at the developer's 64
+	 * took a frame to 256 passes, over a dozen seconds at 4K, for light as settled as at 32. 32 a frame took some
+	 * 5 s at 1080p; the texels' history (EXPORT_HISTORY, in passes) spans more frames at 16.
 	 */
-	private static final int EXPORT_PASSES = 32;
+	private static final int EXPORT_PASSES = 16;
 	/**
 	 * A texel's history in exports, in passes: 1024 is 32 output frames at 4 passes and 8 sub-frames each (half a
 	 * second of a 60 fps video). In exports every change to the world is reported and wipes the texels near it, so the history
@@ -1429,11 +1446,12 @@ public final class RtEmissive {
 			constants.putFloat(64, (float) (frame.cameraX() - frame.originX()));
 			constants.putFloat(68, (float) (frame.cameraY() - frame.originY()));
 			constants.putFloat(72, (float) (frame.cameraZ() - frame.originZ()));
-			constants.putFloat(76, exporting ? 0 : Math.abs(projection.m11()) * h * 0.5f);
+			constants.putFloat(76, Math.abs(projection.m11()) * h * 0.5f);
 			constants.putFloat(80, frame.originX() - grid.minX()).putFloat(84, frame.originY() - grid.minY())
 					.putFloat(88, frame.originZ() - grid.minZ()).putFloat(92, exporting ? offlineSamples : samples);
 			constants.putInt(96, w).putInt(100, h).putInt(104, (int) frameNumber++)
-					.putInt(108, (exporting ? 1 : 0) | (everyTexel ? 2 : 0));
+					.putInt(108, (exporting ? 1 : 0) | (everyTexel ? 2 : 0)
+							| (Math.min(dev.bedrockvisuals.render.ExportOverscan.marginOf(w), 0xFFF) << 2));
 			constants.putInt(112, frame.originX()).putInt(116, frame.originY()).putInt(120, frame.originZ())
 					.putInt(124, history(exporting));
 
@@ -1489,8 +1507,14 @@ public final class RtEmissive {
 			PASS.dispatch(rt, w * 3, h, bindings, constants, new int[][] {{(w + 7) / 8, (h + 7) / 8, 1},
 					{TexelCache.ENTRIES / 64, 1, 1}, {(w + 7) / 8, (h + 7) / 8, 1}});
 			if (last) {
-				// The entities' light (EntityProbes): the emitted light and the bounce, whichever is on.
-				EntityProbes.dispatch(rt, bindings, constants, lightVolume, materials, frame);
+				// The entities' light (EntityProbes): the emitted light and the bounce, whichever is on. In exports once
+				// an output frame, on its first sub-frame (the probes average over many frames, and the sub-frames'
+				// level doesn't move): traced on each of 16 sub-frames, they took some 0.17 s a frame at 1080p.
+				if (!exporting || dev.bedrockvisuals.render.OfflineRender.subframe() == 0) {
+					EntityProbes.dispatch(rt, bindings, constants, lightVolume, materials, frame);
+				} else {
+					EntityProbes.keep();
+				}
 			}
 		}
 	}

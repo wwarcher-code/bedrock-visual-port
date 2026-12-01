@@ -102,6 +102,11 @@ public final class ExportOverscan {
 		return crop;
 	}
 
+	/** The margin each side of a rendered (overscanned) width, 0 without overscan. */
+	public static int marginOf(int renderedWidth) {
+		return active() ? (renderedWidth - innerSize(renderedWidth, true)) / 2 : 0;
+	}
+
 	/** The size whose overscanned size is {@code rendered} (the inverse of size + 2 margin). */
 	private static int innerSize(int rendered, boolean across) {
 		int size = Math.round(rendered / factor);

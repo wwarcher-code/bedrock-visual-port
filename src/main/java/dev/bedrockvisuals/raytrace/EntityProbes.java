@@ -285,6 +285,11 @@ public final class EntityProbes {
 	private EntityProbes() {
 	}
 
+	/** A sub-frame that reads the probes its output frame's first sub-frame traced (exports). */
+	static void keep() {
+		active = view() != null;
+	}
+
 	/** A frame without the probes (the traced light off, or failed). */
 	static void skip() {
 		active = false;
