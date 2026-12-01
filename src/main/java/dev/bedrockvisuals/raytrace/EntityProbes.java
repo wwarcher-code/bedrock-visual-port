@@ -57,7 +57,15 @@ public final class EntityProbes {
 			const int SAMPLES = 8;
 			// Bounce rays a probe a frame, in directions over the whole sphere (RtEmissive's bounceRadiance).
 			const int BOUNCE_SAMPLES = 4;
-			const float HISTORY = 24.0;
+			// In exports (size.w's bit 1), many more of each a frame.
+			const int EXPORT_SAMPLES = 64;
+			const int EXPORT_BOUNCE_SAMPLES = 64;
+			// Frames a probe's light is averaged over. The probes stay where they are in the world and the light at
+			// them changes only with the world (which starts them over, changedNear) or the sun's slow travel: over
+			// 24 frames of 8 samples and 4 bounce rays, the face of a player standing by a torch swung between
+			// pink and yellow-green frame to frame (the light grid's cell is picked at random within half a cell,
+			// and the bounce rays see the grass one frame and the lit wall the next).
+			const float HISTORY = 128.0;
 			// Carried lights each probe measures the share of it sees (entity.fsh's RT_CARRIED_SEEN).
 			const int CARRIED_SEEN = 8;
 			int seenFace(int i) {
@@ -158,8 +166,11 @@ public final class EntityProbes {
 			        }
 			        sequencePixel = uint(index) + 0x51ed27u;
 			        state = uint(index) * 9781u + size.z * 6271u + 1u;
+			        bool exporting = (size.w & 1u) != 0u;
+			        int samples = exporting ? EXPORT_SAMPLES : SAMPLES;
+			        int bounceSamples = exporting ? EXPORT_BOUNCE_SAMPLES : BOUNCE_SAMPLES;
 			        vec3 sum[6] = vec3[6](vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
-			        for (int s = 0; s < SAMPLES; s++) {
+			        for (int s = 0; s < samples; s++) {
 			            vec3 direction;
 			            vec3 light = probeSample(p, g, count, indexBase, cumulative, total, sequence3(uint(s)), direction);
 			            sum[0] += light * max(direction.x, 0.0);
@@ -174,8 +185,8 @@ public final class EntityProbes {
 			        // the cosine.
 			        vec3 bounced[6] = vec3[6](vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
 			        if (switches.y > 0.5) {
-			            for (int s = 0; s < BOUNCE_SAMPLES; s++) {
-			                vec3 u = sequence3(uint(s) + 64u);
+			            for (int s = 0; s < bounceSamples; s++) {
+			                vec3 u = sequence3(uint(s) + 256u);
 			                float z = u.x * 2.0 - 1.0;
 			                float phi = u.y * 2.0 * PI;
 			                vec3 direction = vec3(sqrt(max(1.0 - z * z, 0.0)) * vec2(cos(phi), sin(phi)), z);
@@ -224,9 +235,9 @@ public final class EntityProbes {
 			            seenBefore[i] = probe.face[seenFace(i)].w;
 			        }
 			        for (int i = 0; i < 6; i++) {
-			            probe.face[i] = vec4(mix(probe.face[i].rgb, min(sum[i] / float(SAMPLES), vec3(MAX_SAMPLE)), weight),
+			            probe.face[i] = vec4(mix(probe.face[i].rgb, min(sum[i] / float(samples), vec3(MAX_SAMPLE)), weight),
 			                    min(held + 1.0, HISTORY));
-			            probe.face[6 + i] = vec4(mix(probe.face[6 + i].rgb, bounced[i] / float(BOUNCE_SAMPLES), weight), 0.0);
+			            probe.face[6 + i] = vec4(mix(probe.face[6 + i].rgb, bounced[i] / float(bounceSamples), weight), 0.0);
 			        }
 			        for (int i = 0; i < CARRIED_SEEN; i++) {
 			            int f = seenFace(i);
