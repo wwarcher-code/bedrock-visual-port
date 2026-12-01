@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"distanthorizons.MinecraftClientWrapperMixin",
+		"flashback.AccurateEntityPositionHandlerMixin",
 		"flashback.ExportJobMixin",
 		"flashback.SaveableFramebufferQueueMixin",
 		"minecraft.CameraMixin",

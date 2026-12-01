@@ -85,9 +85,11 @@ public final class ScriptRunner {
 			// Flashback switches the flawless-frames activator on from its export screen, not from the job: run
 			// this way the offline preset (sub-frames, every trace pass) stayed off unless forced.
 			dev.bedrockvisuals.render.OfflineRender.setForced(true);
+			exportRunning = true;
 			try {
 				jobType.getMethod("run").invoke(job);
 			} finally {
+				exportRunning = false;
 				dev.bedrockvisuals.render.OfflineRender.setForced(false);
 			}
 			Class.forName("com.moulberry.flashback.Flashback").getField("EXPORT_JOB").set(null, null);
@@ -105,6 +107,8 @@ public final class ScriptRunner {
 	private static final ArrayDeque<String> queued = new ArrayDeque<>();
 	private static ByteBuffer buffer = ByteBuffer.allocate(4096);
 	private static long waitUntil;
+	/** Whether an export started by the script is running (tick: the script waits for it). */
+	private static boolean exportRunning;
 	private static double moveSpeed;
 
 	private ScriptRunner() {
@@ -123,6 +127,12 @@ public final class ScriptRunner {
 
 	private static void tick(Minecraft minecraft) {
 		FrameTimes.tickEnd();
+		// An export runs its frames (and so client ticks) inside the export line: the script waits for it. Run on,
+		// the next lines started a second export inside the first and quit the game under it, which then waited
+		// for its replay server's tick forever.
+		if (exportRunning) {
+			return;
+		}
 		if (minecraft.player == null) {
 			// Before a world (the title screen): only the lines that need none, so a script can open a replay.
 			readAppended();
@@ -266,6 +276,7 @@ public final class ScriptRunner {
 					new Class<?>[] {Path.class}, Path.of(argument));
 			case "export" -> startExport(minecraft, argument.split("\s+"));
 			case "overscan" -> dev.bedrockvisuals.render.ExportOverscan.setFactor(Float.parseFloat(argument));
+			case "smoothplayer" -> dev.bedrockvisuals.render.ReplaySmoothing.setEnabled(argument.equals("on"));
 			case "rthighlight" -> dev.bedrockvisuals.raytrace.RtEmissive.setHighlight(argument.equals("on"));
 			case "rtsky" -> dev.bedrockvisuals.raytrace.RtEmissive.setSkyBounce(argument.equals("on"));
 			case "rtskip" -> dev.bedrockvisuals.raytrace.RtEmissive.setSkipSettled(argument.equals("on"));
