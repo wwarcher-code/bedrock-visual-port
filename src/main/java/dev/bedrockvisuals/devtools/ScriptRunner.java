@@ -57,8 +57,8 @@ public final class ScriptRunner {
 	}
 
 	/**
-	 * export &lt;folder&gt; &lt;start tick&gt; &lt;end tick&gt; &lt;width&gt; &lt;height&gt;: a PNG sequence of the open replay
-	 * at 20 frames a second, from the camera where it is, as Flashback's export window would start it (the
+	 * export &lt;folder&gt; &lt;start tick&gt; &lt;end tick&gt; &lt;width&gt; &lt;height&gt; [fps]: a PNG sequence of the open
+	 * replay at 20 frames a second (or fps), from the camera where it is, as Flashback's export window would start it (the
 	 * renderer's offline preset then runs: sub-frames, traced shadows and light).
 	 */
 	@SuppressWarnings({"unchecked", "rawtypes"})
@@ -76,7 +76,7 @@ public final class ScriptRunner {
 			Object settings = settingsType.getConstructors()[0].newInstance("bv-test", editor, camera.position(),
 					camera.yRot(), camera.xRot(), Integer.parseInt(args[3]), Integer.parseInt(args[4]),
 					Integer.parseInt(args[1]), Integer.parseInt(args[2]), Enum.valueOf(enumProjection, "PERSPECTIVE"),
-					1f, 20.0, true, false, Enum.valueOf(enumContainer, "PNG_SEQUENCE"), Enum.valueOf(enumCodec, "H264"),
+					1f, args.length > 5 ? Double.parseDouble(args[5]) : 20.0, true, false, Enum.valueOf(enumContainer, "PNG_SEQUENCE"), Enum.valueOf(enumCodec, "H264"),
 					"png", 20_000_000, false, false, true, false, null, folder, "%04d"); // no audio: a PNG sequence got its packets as files
 			Class<?> jobType = Class.forName("com.moulberry.flashback.exporting.ExportJob");
 			Object job = jobType.getConstructor(settingsType).newInstance(settings);
@@ -265,6 +265,7 @@ public final class ScriptRunner {
 			case "replay" -> flashback("com.moulberry.flashback.Flashback", "openReplayWorld",
 					new Class<?>[] {Path.class}, Path.of(argument));
 			case "export" -> startExport(minecraft, argument.split("\s+"));
+			case "overscan" -> dev.bedrockvisuals.render.ExportOverscan.setFactor(Float.parseFloat(argument));
 			case "rthighlight" -> dev.bedrockvisuals.raytrace.RtEmissive.setHighlight(argument.equals("on"));
 			case "rtsky" -> dev.bedrockvisuals.raytrace.RtEmissive.setSkyBounce(argument.equals("on"));
 			case "rtskip" -> dev.bedrockvisuals.raytrace.RtEmissive.setSkipSettled(argument.equals("on"));

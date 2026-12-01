@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public class BedrockVisualsMixinPlugin implements IMixinConfigPlugin {
 	private static final Map<String, String> MOD_BY_PACKAGE = Map.of(
 			".sodium.", "sodium",
-			".distanthorizons.", "distanthorizons");
+			".distanthorizons.", "distanthorizons",
+			".flashback.", "flashback");
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
